@@ -1,0 +1,21 @@
+[package]
+name = "boutique-pos-desktop"
+version = "2.0.0"
+description = "BoutiquePOS Cloud - Visual Retail POS & Stock ERP for Windows Desktop"
+authors = ["BoutiquePOS"]
+edition = "2021"
+
+[lib]
+name = "boutique_pos_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-os = "2"
+tauri-plugin-fs = "2"
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛍️</text></svg>" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="theme-color" content="#C06B58" />
+    <meta name="description" content="Mobile-First Visual Retail POS & Stock ERP for Children's Boutique" />
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <title>Boutique Visual POS & Stock ERP</title>
+    <script>
+      // Immediately unregister all service workers and wipe all cache storages
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistrations().then(function(regs) {
+          for (var i = 0; i < regs.length; i++) {
+            regs[i].unregister();
+          }
+        }).catch(function(){});
+      }
+      if ('caches' in window) {
+        caches.keys().then(function(names) {
+          for (var i = 0; i < names.length; i++) {
+            caches.delete(names[i]);
+          }
+        }).catch(function(){});
+      }
+    </script>
+  </head>
+  <body class="bg-stone-100 text-stone-900 font-sans antialiased selection:bg-boutique-200 select-none touch-manipulation">
+    <div id="root">
+      <!-- Branded instant loading screen while JS initializes -->
+      <div style="min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #fafaf9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; text-align: center; padding: 24px;">
+        <div style="width: 56px; height: 56px; border-radius: 16px; background: #C06B58; display: flex; align-items: center; justify-content: center; font-size: 28px; box-shadow: 0 10px 25px -5px rgba(192, 107, 88, 0.4); margin-bottom: 16px;">
+          🛍️
+        </div>
+        <div style="font-size: 18px; font-weight: 800; color: #1c1917; margin-bottom: 4px;">
+          Boutique Visual POS
+        </div>
+        <div style="font-size: 12px; font-weight: 600; color: #78716c; margin-bottom: 20px;">
+          Children's Retail ERP &middot; Addis Ababa
+        </div>
+        <div style="display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; color: #C06B58; background: #FFF1EE; padding: 6px 14px; border-radius: 9999px;">
+          <span>Loading Counter...</span>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

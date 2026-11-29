@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">BoutiquePOS</string>
+    <string name="title_activity_main">BoutiquePOS</string>
+    <string name="package_name">et.pro.boutiquepos</string>
+    <string name="custom_url_scheme">et.pro.boutiquepos</string>
+</resources>

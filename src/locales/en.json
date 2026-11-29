@@ -1,0 +1,230 @@
+{
+  "nav": {
+    "brand": "BoutiquePOS Cloud",
+    "freeTrial": "Download App",
+    "signIn": "Sign In",
+    "features": "Features",
+    "walkthrough": "How It Works",
+    "pricing": "Pricing",
+    "support": "Support"
+  },
+  "hero": {
+    "badge": "Mobile & Desktop Visual POS for Children's Boutiques",
+    "header": "The All-in-One Offline & Cloud POS for Children's Boutiques",
+    "subhead": "Manage sizes, instant camera stock entry, customer debt records, and daily net profits directly from your Android phone or Windows counter PC — no barcode scanner needed.",
+    "ctaPrimary": "Download App & Start Trial",
+    "ctaSecondary": "Watch How It Works",
+    "downloadAndroidTitle": "Download for Android (.apk)",
+    "downloadAndroidSub": "For Android Phones • Direct Install • Works 100% Offline",
+    "downloadWindowsTitle": "Download for Windows PC (.exe)",
+    "downloadWindowsSub": "For Windows 10/11 Laptops & Counter PCs • Lightweight Installer",
+    "bulletOffline": "100% True Offline Engine",
+    "bulletVisual": "Visual Camera Photo Catalog",
+    "bulletReceipts": "Direct Telegram & WhatsApp Slips",
+    "noCard": "Includes full 7-day free trial. No credit card required."
+  },
+  "features": {
+    "badge": "Built Specifically for Ethiopian Boutiques",
+    "title": "Everything Your Boutique Needs in Your Pocket",
+    "subtitle": "Designed from the ground up for Merkato, Bole, and neighborhood kids clothing and shoe shops.",
+    "camera": {
+      "title": "Instant Camera Intake",
+      "subtitle": "ፎቶ አንስቶ መመዝገብ",
+      "desc": "Snap stock on arrival; assign prices and variants in seconds directly from your phone's camera without barcodes."
+    },
+    "sizing": {
+      "title": "Child Matrix Sizing",
+      "subtitle": "የልጆች ልብስ በዕድሜና በቁጥር",
+      "desc": "Pre-structured age ranges (0-3M, 1-2Y, 3-4Y) and shoe sizes (20 to 36) for seamless retail inventory tracking."
+    },
+    "debt": {
+      "title": "Digital Debt Book",
+      "subtitle": "የብድርና እዳ መመዝገቢያ",
+      "desc": "Track customer credit balances, partial cash repayments, and send professional digital receipts in one tap."
+    },
+    "profit": {
+      "title": "Daily Pocket Profit",
+      "subtitle": "የዕለት ትርፍና ወጪ ቁጥጥር",
+      "desc": "Automatic deduction of product cost, hamali freight, packaging, and shop rent to display your true net take-home profit."
+    },
+    "offline": {
+      "title": "True Offline Engine",
+      "subtitle": "ያለ ኢንተርኔት የሚሰራ",
+      "desc": "Keeps scanning, selling, and calculating profit during network cuts; securely auto-syncs when reconnected."
+    },
+    "sourcing": {
+      "title": "Merkato & Shein Split Sourcing",
+      "subtitle": "የዕቃ ምንጭ መለያየት",
+      "desc": "Tag incoming stock as 'Shein / Import' or 'Merkato / Local Wholesale' to analyze which supplier brings the highest profit margin."
+    },
+    "lowStock": {
+      "title": "Low Stock & Re-Order Radar",
+      "subtitle": "የቀሪ ክምችት ማስጠንቀቂያ",
+      "desc": "Automatic visual alerts when a specific size (e.g. shoe size 28 or 6-12M romper) falls below 2 items, auto-generating a wholesale buying checklist."
+    },
+    "receipts": {
+      "title": "1-Tap WhatsApp & Telegram Receipts",
+      "subtitle": "ዲጂታል ደረሰኝ",
+      "desc": "Text-only, zero-paper receipt generation sent straight to customers' social channels with your store contact and order breakdown."
+    },
+    "quickLock": {
+      "title": "4-Digit Quick-Lock Privacy PIN",
+      "subtitle": "የግል ኮድ መቆለፊያ",
+      "desc": "Cashier and staff privacy lock: Keeps your net profit numbers, supplier buy costs, and debt books locked behind an iOS-style passcode."
+    },
+    "cloudMirror": {
+      "title": "Seamless Cloud-to-Offline Mirroring",
+      "subtitle": "ከመስመር ውጭ ወደ ክላውድ ማመሳሰል",
+      "desc": "Zero downtime if Ethio Telecom or Wi-Fi drops. Transactions save locally into IndexedDB and push to Supabase the moment connectivity returns."
+    }
+  },
+  "walkthrough": {
+    "badge": "Interactive Product Simulation",
+    "title": "See How BoutiquePOS Works in Action",
+    "subtitle": "Tap any scenario below or let the player auto-simulate real boutique operations.",
+    "autoPlay": "Auto-Play Walkthrough",
+    "paused": "Simulation Paused",
+    "stepOf": "Step",
+    "of": "of",
+    "scenarios": {
+      "s1": {
+        "tab": "1. Quick Trial",
+        "title": "Quick Signup & 7-Day Trial",
+        "desc": "Instant activation with boutique name and phone number — Telegram verified, no credit card needed."
+      },
+      "s2": {
+        "tab": "2. Camera Intake",
+        "title": "Camera Stock Intake",
+        "desc": "Snap photo of new arrival ➔ pick sizes (0-3M, 3-6M) ➔ set price (1,200 ETB) ➔ catalog updated."
+      },
+      "s3": {
+        "tab": "3. Fast Checkout",
+        "title": "Making a Sale (No Barcode)",
+        "desc": "Tap item ➔ pick size [1-2Y] ➔ select Telebirr or CBE Birr ➔ generate Telegram/WhatsApp receipt."
+      },
+      "s4": {
+        "tab": "4. Debt Book",
+        "title": "Logging Customer Debt (Idda)",
+        "desc": "Customer pays partial cash ➔ remaining balance auto-logged under customer name 'Abebech K.'."
+      },
+      "s5": {
+        "tab": "5. Renewal",
+        "title": "Instant Subscription Renewal",
+        "desc": "Select plan (6 Months: 4,000 ETB) ➔ confirm payment ➔ instant active status with offline mode."
+      }
+    }
+  },
+  "pricing": {
+    "badge": "Transparent & Affordable",
+    "title": "Simple Subscription Plans for Every Boutique",
+    "subtitle": "Pay locally via Telebirr or CBE Birr. Every plan includes offline selling, multi-device backup, and free support.",
+    "periodMonth": "/ month",
+    "popular": "RECOMMENDED",
+    "bestValue": "BEST VALUE",
+    "save": "Save",
+    "plans": {
+      "p1": {
+        "name": "First Month Welcome Deal",
+        "price": "400",
+        "regularPrice": "800",
+        "badge": "New Shop Welcome Gift (50% OFF!)",
+        "period": "1st Month Promo",
+        "note": "Renews at normal 800 Birr/month thereafter.",
+        "desc": "Special 50% discount for first-time subscribers completing trial.",
+        "features": [
+          "True Offline Selling",
+          "Camera Photo Catalog",
+          "Customer Debt Tracker",
+          "50% Welcome Gift (Save 400 ETB)",
+          "Standard Telegram Support"
+        ]
+      },
+      "p2": {
+        "name": "3 Months",
+        "price": "2,000",
+        "badge": "Save 400 Birr!",
+        "period": "Quarterly",
+        "desc": "Save 400 Birr with quarterly convenience.",
+        "features": [
+          "True Offline Selling",
+          "Camera Photo Catalog",
+          "Customer Debt Tracker",
+          "Standard Telegram Support",
+          "Save 400 Birr Discount"
+        ]
+      },
+      "p3": {
+        "name": "6 Months",
+        "price": "4,000",
+        "badge": "Save 800 Birr!",
+        "period": "Half-Year",
+        "desc": "Most popular choice for active retail stores.",
+        "features": [
+          "True Offline Selling",
+          "Camera Photo Catalog",
+          "Customer Debt Tracker",
+          "24/7 Priority VIP Telegram Support",
+          "One-Tap Local Device Backup File (.bpos)",
+          "Save 800 Birr Discount"
+        ]
+      },
+      "p4": {
+        "name": "1 Year",
+        "price": "8,000",
+        "badge": "Save 1,600 Birr!",
+        "period": "Annual",
+        "desc": "Best value for established boutique businesses.",
+        "features": [
+          "True Offline Selling",
+          "Camera Photo Catalog",
+          "Customer Debt Tracker",
+          "24/7 Priority VIP Telegram Support",
+          "Automated Daily Local Device Snapshot Export",
+          "Free Extra Staff/Cashier Account",
+          "Save 1,600 Birr Discount"
+        ]
+      },
+      "p5": {
+        "name": "2 Years",
+        "price": "16,000",
+        "badge": "Save 3,200 Birr!",
+        "period": "2 Years",
+        "desc": "Ultimate peace of mind with 3,200 Birr savings.",
+        "features": [
+          "True Offline Selling",
+          "Camera Photo Catalog",
+          "Customer Debt Tracker",
+          "24/7 Dedicated VIP Phone & Telegram Support",
+          "Instant Multi-Cashier Local Register & Custom Receipt Branding",
+          "Unlimited Store Devices & Multi-Cashier",
+          "Free Custom Boutique Receipt Branding",
+          "Save 3,200 Birr Discount"
+        ]
+      }
+    },
+    "customBanner": {
+      "title": "Want private / custom boutique deployment?",
+      "amTitle": "ለግል አገልግሎት ብቻ ማበጀት ይፈልጋሉ?",
+      "desc": "Custom logo branding, private cloud database isolation, and dedicated features for multi-branch boutique chains.",
+      "button": "Contact on Telegram (@Boutiquepos_et)"
+    }
+  },
+  "authModal": {
+    "signInTab": "Sign In to Shop",
+    "trialTab": "Start 7-Day Trial",
+    "phoneLabel": "Phone Number",
+    "pinLabel": "4-Digit Security PIN",
+    "shopNameLabel": "Boutique / Shop Name",
+    "ownerNameLabel": "Shop Owner Full Name",
+    "signInButton": "Enter Your Counter",
+    "trialButton": "Activate Free 7-Day Trial",
+    "close": "Close"
+  },
+  "footer": {
+    "rights": "All rights reserved.",
+    "madeWith": "Engineered for Ethiopian Retail Boutiques",
+    "telegramSupport": "Telegram Support: @Boutiquepos_et",
+    "privacy": "Privacy Policy",
+    "terms": "Terms & Conditions"
+  }
+}
