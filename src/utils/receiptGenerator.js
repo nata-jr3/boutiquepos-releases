@@ -69,18 +69,26 @@ export function normalizeReceiptNumber(receiptNum) {
  */
 export function generateDigitalReceiptText({
   storeName = 'Boutique Store',
+  storeLocation = 'Addis Ababa, Ethiopia',
   storePhone = '',
+  cashierName = '',
   receiptNumber = '',
   timestamp = null,
   paymentMethod = 'cash',
   items = [],
+  subtotal = null,
+  taxAmount = 0,
   totalAmount = null,
+  amountReceived = null,
+  changeAmount = 0,
   paidAmount = null,
   debtAmount = null,
   customReceiptConfig = null
 }) {
   const cleanStoreName = (storeName || 'Boutique Store').trim();
+  const cleanLocation = (storeLocation || 'Addis Ababa, Ethiopia').trim();
   const cleanStorePhone = (storePhone || '').trim();
+  const cleanCashier = (cashierName || '').trim();
   const cleanReceiptNumber = normalizeReceiptNumber(receiptNumber);
 
   // Formatted Local Date & Time
@@ -106,11 +114,16 @@ export function generateDigitalReceiptText({
     )
     .join('\n\n');
 
+  const computedSubtotal =
+    subtotal !== null && subtotal !== undefined
+      ? Number(subtotal)
+      : cartItems.reduce((acc, item) => acc + item.price * item.quantity, 0);
+
   // Compute Total Amount
   const calculatedTotal =
     totalAmount !== null && totalAmount !== undefined
       ? Number(totalAmount)
-      : cartItems.reduce((acc, item) => acc + item.price * item.quantity, 0);
+      : computedSubtotal + Number(taxAmount || 0);
 
   // Debt / Credit Note (Optional)
   const isCreditOrDebt =
@@ -130,15 +143,29 @@ export function generateDigitalReceiptText({
     text += `✨ *${String(customReceiptConfig.custom_header).trim()}*\n`;
   }
   text += `🌸 *${cleanStoreName.toUpperCase()}*\n`;
+  if (cleanLocation) {
+    text += `📍 ${cleanLocation}\n`;
+  }
   text += `📞 Retail Counter: ${cleanStorePhone}\n`;
   text += `------------------------------------\n`;
   text += `🧾 *Receipt No:* #${cleanReceiptNumber}\n`;
   text += `📅 *Date:* ${formattedDateTime}\n`;
-  text += `💳 *Payment Channel:* ${paymentChannelLabel}\n`;
+  if (cleanCashier) {
+    text += `👤 *Cashier:* ${cleanCashier}\n`;
+  }
+  text += `💳 *Payment Method:* ${paymentChannelLabel}\n`;
   text += `------------------------------------\n`;
   text += `${itemsLines}\n`;
   text += `------------------------------------\n`;
+  if (Number(taxAmount) > 0) {
+    text += `Subtotal: ${computedSubtotal.toLocaleString()} ETB\n`;
+    text += `Tax (15%): ${Number(taxAmount).toLocaleString()} ETB\n`;
+  }
   text += `*TOTAL AMOUNT:* ${calculatedTotal.toLocaleString()} ETB\n`;
+  if (!isCreditOrDebt && amountReceived !== null && Number(amountReceived) > calculatedTotal) {
+    text += `Amount Received: ${Number(amountReceived).toLocaleString()} ETB\n`;
+    text += `Change: ${Number(changeAmount || 0).toLocaleString()} ETB\n`;
+  }
 
   if (debtNoteLine) {
     text += `${debtNoteLine}`;

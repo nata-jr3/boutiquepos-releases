@@ -58,3 +58,40 @@ body {
 .animate-pin-shake {
   animation: pinShake 300ms ease-in-out;
 }
+
+/* 58mm / 80mm Thermal POS Receipt Print Layout */
+@media print {
+  @page {
+    size: 80mm auto;
+    margin: 2mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  .thermal-print-sheet,
+  .thermal-print-sheet * {
+    visibility: visible !important;
+  }
+
+  .thermal-print-sheet {
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100% !important;
+    max-width: 78mm !important;
+    margin: 0 auto !important;
+    padding: 3mm 2mm !important;
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+}

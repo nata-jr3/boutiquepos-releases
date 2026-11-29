@@ -39,6 +39,7 @@ export default function TenantSwitchModal({ isOpen, onClose }) {
     updateCashierPin,
     updateCashierSettings,
     updateOwnerPin,
+    updateStoreReceiptSettings,
     isOwnerMode
   } = useTenant();
 
@@ -56,6 +57,8 @@ export default function TenantSwitchModal({ isOpen, onClose }) {
     canViewStock: false
   });
   const [ownerPinInput, setOwnerPinInput] = useState(() => currentTenant?.pin || '1234');
+  const [storeLocationInput, setStoreLocationInput] = useState(() => currentTenant?.storeLocation || 'Addis Ababa, Ethiopia');
+  const [enableVatTaxInput, setEnableVatTaxInput] = useState(() => Boolean(currentTenant?.enableVatTax));
   const [pinSavedFeedback, setPinSavedFeedback] = useState(false);
 
   if (!isOpen || !currentTenant) return null;
@@ -88,8 +91,12 @@ export default function TenantSwitchModal({ isOpen, onClose }) {
     if (ownerPinInput.length === 4) {
       updateOwnerPin(ownerPinInput);
     }
+    updateStoreReceiptSettings({
+      storeLocation: storeLocationInput.trim() || 'Addis Ababa, Ethiopia',
+      enableVatTax: enableVatTaxInput
+    });
     setPinSavedFeedback(true);
-    showToast('Security PINs & Cashier Permissions updated!', 'success');
+    showToast('Security PINs, Cashier Permissions & Receipt Settings updated!', 'success');
     setTimeout(() => setPinSavedFeedback(false), 2500);
   };
 
@@ -348,6 +355,41 @@ export default function TenantSwitchModal({ isOpen, onClose }) {
                       type="checkbox"
                       checked={cashierPerms.canViewStock}
                       onChange={(e) => setCashierPerms((p) => ({ ...p, canViewStock: e.target.checked }))}
+                      className="w-4 h-4 accent-boutique-600 rounded cursor-pointer shrink-0"
+                    />
+                  </label>
+                </div>
+
+                {/* Receipt Header & Optional VAT (15%) Configuration */}
+                <div className="pt-2 border-t border-stone-200 space-y-2.5">
+                  <p className="text-[10px] font-black text-stone-600 uppercase tracking-wider">
+                    🧾 Receipt &amp; Tax Settings (የደረሰኝ እና ታክስ ቅንብር)
+                  </p>
+                  <div>
+                    <label className="block text-[10px] font-bold text-stone-500 uppercase tracking-wider mb-1">
+                      Boutique Location (የሱቅ አድራሻ - On Receipt Header)
+                    </label>
+                    <input
+                      type="text"
+                      value={storeLocationInput}
+                      onChange={(e) => setStoreLocationInput(e.target.value)}
+                      placeholder="Addis Ababa, Ethiopia"
+                      className="w-full px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-xs font-bold text-stone-900 focus:ring-2 focus:ring-boutique-400 focus:outline-none"
+                    />
+                  </div>
+                  <label className="flex items-center justify-between gap-2 bg-white px-2.5 py-2 rounded-lg border border-stone-200 cursor-pointer">
+                    <div>
+                      <span className="text-stone-700 font-semibold text-[11px] block">
+                        Include 15% Tax (VAT) on Receipts
+                      </span>
+                      <span className="text-[10px] text-stone-400">
+                        Default OFF · Adds Tax (15%) line on Checkout &amp; Thermal Receipt
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={enableVatTaxInput}
+                      onChange={(e) => setEnableVatTaxInput(e.target.checked)}
                       className="w-4 h-4 accent-boutique-600 rounded cursor-pointer shrink-0"
                     />
                   </label>

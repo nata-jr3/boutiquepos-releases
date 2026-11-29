@@ -302,6 +302,7 @@ export default function LandingPage({ onEnterApp }) {
         'Camera Photo Catalog',
         'Customer Debt Tracker',
         '24/7 Dedicated VIP Phone & Telegram Support',
+        'Bluetooth & Desktop Thermal Printer Support',
         'Instant Multi-Cashier Local Register & Custom Receipt Branding',
         'Unlimited Store Devices & Multi-Cashier',
         'Free Custom Boutique Receipt Branding',

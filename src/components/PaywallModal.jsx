@@ -1,5 +1,5 @@
 import React from 'react';
-import { useTenant } from '../context/TenantContext';
+import { useTenant, hasTenantUsedWelcomeDiscount } from '../context/TenantContext';
 import {
   Lock,
   Sparkles,
@@ -27,6 +27,7 @@ export default function PaywallModal() {
     isTrialOffline,
     clearTamperOnline,
     setPaymentModalOpen,
+    paymentSubmissions,
     logoutTenant
   } = useTenant();
 
@@ -299,11 +300,9 @@ export default function PaywallModal() {
             </ul>
           </div>
 
-          {/* Pricing Highlight with 50% First Month Welcome Deal */}
+          {/* Pricing Highlight with 50% First Month Welcome Deal (strictly hidden after first use) */}
           {(() => {
-            const hasUsedDiscount = Boolean(
-              currentTenant?.has_used_first_month_discount || currentTenant?.hasUsedFirstMonthDiscount
-            );
+            const hasUsedDiscount = hasTenantUsedWelcomeDiscount(currentTenant, paymentSubmissions);
             return (
               <div className="p-4 rounded-2xl bg-gradient-to-r from-boutique-50 to-amber-50 border border-boutique-200 flex items-center justify-between">
                 <div>

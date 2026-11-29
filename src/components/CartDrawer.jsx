@@ -54,12 +54,22 @@ export default function CartDrawer() {
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [paidNowAmount, setPaidNowAmount] = useState('0');
+  const [cashReceivedInput, setCashReceivedInput] = useState('');
   const [downpaymentMethod, setDownpaymentMethod] = useState(PAYMENT_METHODS.TELEBIRR);
   const [editingPriceKey, setEditingPriceKey] = useState(null);
   const [overrideModalOpen, setOverrideModalOpen] = useState(false);
   const [creditOverrideModalOpen, setCreditOverrideModalOpen] = useState(false);
   const [pendingCreditData, setPendingCreditData] = useState(null);
   const [pendingPriceItemKey, setPendingPriceItemKey] = useState(null);
+
+  const taxEnabled = Boolean(currentTenant?.enableVatTax);
+  const vatTaxAmount = taxEnabled ? Math.round(cartTotalRevenue * 0.15 * 100) / 100 : 0;
+  const grandTotalDue = Math.round((cartTotalRevenue + vatTaxAmount) * 100) / 100;
+  const parsedCashReceived = Number(cashReceivedInput);
+  const liveChangeAmount =
+    Number.isFinite(parsedCashReceived) && parsedCashReceived > grandTotalDue
+      ? Math.round((parsedCashReceived - grandTotalDue) * 100) / 100
+      : 0;
 
   const initiatePriceEdit = (itemId) => {
     if (isCashierMode) {
@@ -133,7 +143,13 @@ export default function CartDrawer() {
       setPaidNowAmount('0');
       return;
     }
-    executeCheckout(paymentMethod);
+    const receivedVal =
+      paymentMethod === PAYMENT_METHODS.CASH &&
+      Number.isFinite(parsedCashReceived) &&
+      parsedCashReceived >= grandTotalDue
+        ? parsedCashReceived
+        : grandTotalDue;
+    executeCheckout(paymentMethod, { amountReceived: receivedVal });
   };
 
   enterCheckoutRef.current = () => {
@@ -156,6 +172,7 @@ export default function CartDrawer() {
       setCustomerName('');
       setCustomerPhone('');
       setPaidNowAmount('0');
+      setCashReceivedInput('');
     }
   };
 
@@ -166,7 +183,7 @@ export default function CartDrawer() {
       return;
     }
 
-    const paidNum = Math.min(cartTotalRevenue, Math.max(0, Number(paidNowAmount) || 0));
+    const paidNum = Math.min(grandTotalDue, Math.max(0, Number(paidNowAmount) || 0));
     const creditPayload = {
       name: customerName.trim(),
       phone: customerPhone.trim() || 'N/A',
@@ -183,7 +200,7 @@ export default function CartDrawer() {
       setCreditOverrideModalOpen(true);
       logSecurityEvent({
         event_type: AUDIT_EVENT_TYPES.CREDIT_ISSUE_ATTEMPT,
-        details: { customerName: creditPayload.name, remainingDebt: cartTotalRevenue - paidNum, action: 'Debt sale requires Master Owner PIN authorization' },
+        details: { customerName: creditPayload.name, remainingDebt: grandTotalDue - paidNum, action: 'Debt sale requires Master Owner PIN authorization' },
         items: cart,
         tenant_phone: currentTenant?.phone,
         shop_name: currentTenant?.shopName || 'Bole Kids Corner',
@@ -213,12 +230,12 @@ export default function CartDrawer() {
 
   const setDownpaymentPercent = (percent) => {
     playTapSound();
-    const calculated = Math.round((cartTotalRevenue * percent) / 100);
+    const calculated = Math.round((grandTotalDue * percent) / 100);
     setPaidNowAmount(String(calculated));
   };
 
-  const paidNum = Math.min(cartTotalRevenue, Math.max(0, Number(paidNowAmount) || 0));
-  const remainingDebt = Math.max(0, cartTotalRevenue - paidNum);
+  const paidNum = Math.min(grandTotalDue, Math.max(0, Number(paidNowAmount) || 0));
+  const remainingDebt = Math.max(0, grandTotalDue - paidNum);
 
   return (
     <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end justify-center animate-in fade-in duration-150">
@@ -558,7 +575,7 @@ export default function CartDrawer() {
                 type="submit"
                 className="w-full py-3 rounded-2xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-xs shadow-md shadow-amber-600/30 active-press transition flex items-center justify-center space-x-1.5 min-h-[48px]"
               >
-                <span>Confirm {paidNum > 0 ? 'Split' : 'Full'} Credit Sale ({formatETB(cartTotalRevenue)})</span>
+                <span>Confirm {paidNum > 0 ? 'Split' : 'Full'} Credit Sale ({formatETB(grandTotalDue)})</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </form>
@@ -567,15 +584,15 @@ export default function CartDrawer() {
 
         {/* Footer Checkout Section */}
         {cart.length > 0 && !showCreditForm && (
-          <div className="p-4 bg-stone-100 border-t border-stone-200 space-y-3 safe-bottom">
-            <div className="flex items-center justify-between">
+          <div className="p-4 bg-stone-100 border-t border-stone-200 space-y-2.5 safe-bottom">
+            <div className="flex items-start justify-between gap-2">
               <div>
                 <p className="text-[11px] font-semibold text-stone-500 uppercase tracking-wider">
                   Total Due
                 </p>
                 <div className="flex items-baseline space-x-2">
                   <span className="text-xl font-black text-stone-900">
-                    {formatETB(cartTotalRevenue)}
+                    {formatETB(grandTotalDue)}
                   </span>
                   {!isCashierMode && (
                     <span className="text-[11px] font-bold text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded">
@@ -583,6 +600,32 @@ export default function CartDrawer() {
                     </span>
                   )}
                 </div>
+                {taxEnabled && (
+                  <p className="text-[10px] font-semibold text-stone-500 mt-0.5">
+                    Subtotal {formatETB(cartTotalRevenue)} + Tax (15%) {formatETB(vatTaxAmount)}
+                  </p>
+                )}
+              </div>
+
+              {/* Optional Cash Received & Auto Change Calculator */}
+              <div className="text-right shrink-0">
+                <label className="block text-[10px] font-bold text-stone-500 uppercase tracking-wider mb-0.5">
+                  Cash Received (Br)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={cashReceivedInput}
+                  onChange={(e) => setCashReceivedInput(e.target.value)}
+                  placeholder={String(grandTotalDue)}
+                  className="w-28 px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white text-right text-xs font-extrabold text-stone-900 focus:ring-2 focus:ring-emerald-400 focus:outline-none"
+                />
+                {liveChangeAmount > 0 && (
+                  <p className="text-[10px] font-extrabold text-emerald-700 mt-0.5">
+                    Change: {formatETB(liveChangeAmount)}
+                  </p>
+                )}
               </div>
             </div>
 

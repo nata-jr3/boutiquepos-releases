@@ -79,6 +79,7 @@ export const SUBSCRIPTION_TIERS = {
     maxDevices: 999,
     maxCashierAccounts: 999,
     customReceiptBranding: true,
+    thermalPrinterSupport: true,
     backupFrequency: 'local_multi_register',
     backupType: 'Instant Multi-Cashier Local Register & Custom Receipt Branding',
     supportTier: 'dedicated_vip_phone',

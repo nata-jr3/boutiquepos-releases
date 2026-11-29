@@ -31,6 +31,7 @@ export default function TelebirrPaymentModal() {
     paymentModalOpen,
     setPaymentModalOpen,
     submitTelebirrPayment,
+    paymentSubmissions,
     isOnline
   } = useTenant();
 
@@ -42,8 +43,8 @@ export default function TelebirrPaymentModal() {
   const [error, setError] = useState('');
   const [countdownSeconds, setCountdownSeconds] = useState(600); // 10 minutes
 
-  // Active plans dynamic to current tenant welcome discount state
-  const subscriptionPlans = getSubscriptionPlans(currentTenant);
+  // Active plans dynamic to current tenant welcome discount & approved submission history
+  const subscriptionPlans = getSubscriptionPlans(currentTenant, paymentSubmissions);
   const selectedPlan =
     subscriptionPlans.find((p) => p.id === selectedPlanId) || subscriptionPlans[0];
 

@@ -52,16 +52,32 @@ export const MASTER_TELEBIRR_ACCOUNT = {
   displayName: '0904023737 - Natnael'
 };
 
+// Check if tenant has already claimed or bypassed the one-time 50% welcome discount
+export function hasTenantUsedWelcomeDiscount(tenant, paymentSubmissions = []) {
+  if (!tenant) return false;
+  if (tenant.has_used_first_month_discount || tenant.hasUsedFirstMonthDiscount) return true;
+  if (tenant.status === 'active_paid' || Boolean(tenant.subscriptionEndsAt)) return true;
+  if (Array.isArray(tenant.paymentHistory) && tenant.paymentHistory.length > 0) return true;
+
+  if (Array.isArray(paymentSubmissions) && paymentSubmissions.length > 0) {
+    const hasApproved = paymentSubmissions.some(
+      (s) =>
+        s.status === 'approved' &&
+        ((tenant.id && s.tenant_id === tenant.id) || (tenant.phone && s.phone === tenant.phone))
+    );
+    if (hasApproved) return true;
+  }
+  return false;
+}
+
 // Flexible Multi-Duration Subscription Plans with 50% First-Month Welcome Deal
-export function getSubscriptionPlans(tenant) {
-  const hasUsedDiscount = Boolean(
-    tenant?.has_used_first_month_discount || tenant?.hasUsedFirstMonthDiscount
-  );
+export function getSubscriptionPlans(tenant, paymentSubmissions = []) {
+  const hasUsedDiscount = hasTenantUsedWelcomeDiscount(tenant, paymentSubmissions);
 
   const firstMonthPlan = hasUsedDiscount
     ? {
         id: '1_month',
-        durationLabel: '1 Month',
+        durationLabel: '1 Month (Standard)',
         priceETB: 800,
         regularPriceETB: 800,
         days: 30,
@@ -126,7 +142,7 @@ export function getSubscriptionPlans(tenant) {
       days: 730,
       badge: 'Ultimate / Save 3,200 Birr!',
       badgeColor: 'bg-purple-100 text-purple-900 border-purple-300',
-      description: '2-year long-term enterprise license'
+      description: 'Ultimate 2-Yr VIP + Bluetooth & USB Thermal Printer Support'
     }
   ];
 }
@@ -1210,8 +1226,8 @@ export function TenantProvider({ children }) {
           backupFrequency: tier.backupFrequency,
           vip_support_channel: tier.supportTier,
           vipSupportChannel: tier.supportTier,
-          has_used_first_month_discount: t.has_used_first_month_discount || isFirstMonthDeal,
-          hasUsedFirstMonthDiscount: t.hasUsedFirstMonthDiscount || isFirstMonthDeal,
+          has_used_first_month_discount: true,
+          hasUsedFirstMonthDiscount: true,
           subscriptionEndsAt: newSubscriptionEndsAt,
           isDemoDataWiped: wipeDemoData ? true : t.isDemoDataWiped,
           pendingPayment: null,
@@ -1351,6 +1367,10 @@ export function TenantProvider({ children }) {
         const adjusted = {
           ...t,
           status: newStatus,
+          has_used_first_month_discount:
+            newStatus === 'active_paid' ? true : Boolean(t.has_used_first_month_discount || t.hasUsedFirstMonthDiscount),
+          hasUsedFirstMonthDiscount:
+            newStatus === 'active_paid' ? true : Boolean(t.hasUsedFirstMonthDiscount || t.has_used_first_month_discount),
           trialEndsAt: isExpired ? new Date(newExpiryTime).toISOString() : t.trialEndsAt,
           subscriptionEndsAt: new Date(newExpiryTime).toISOString()
         };
@@ -1422,6 +1442,20 @@ export function TenantProvider({ children }) {
     if (currentTenantPhone === phone) {
       setCurrentTenantPhone(null);
     }
+    publishRegistryUpdate(updated);
+  };
+
+  const updateStoreReceiptSettings = ({ storeLocation, enableVatTax }) => {
+    if (!currentTenantPhone) return;
+    const updated = tenants.map((t) =>
+      t.phone === currentTenantPhone
+        ? {
+            ...t,
+            storeLocation: storeLocation !== undefined ? storeLocation : t.storeLocation || 'Addis Ababa, Ethiopia',
+            enableVatTax: enableVatTax !== undefined ? Boolean(enableVatTax) : Boolean(t.enableVatTax)
+          }
+        : t
+    );
     publishRegistryUpdate(updated);
   };
 
@@ -1586,13 +1620,15 @@ export function TenantProvider({ children }) {
         isCashierMode,
         updateCashierPin,
         updateCashierSettings,
+        updateStoreReceiptSettings,
         updateOwnerPin,
         verifyOwnerPin,
         switchToOwnerMode,
         switchToCashierMode,
         // Payment & Subscription actions
-        subscriptionPlans: getSubscriptionPlans(currentTenant),
+        subscriptionPlans: getSubscriptionPlans(currentTenant, paymentSubmissions),
         getSubscriptionPlans,
+        hasTenantUsedWelcomeDiscount,
         getTenantActivePlan,
         submitTelebirrPayment,
         // Supabase Cloud State

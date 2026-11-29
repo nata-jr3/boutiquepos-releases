@@ -25,7 +25,7 @@ const DEFAULT_RENT_SETTINGS = {
 };
 
 export function StoreProvider({ children }) {
-  const { currentTenant, isPartnerView } = useTenant();
+  const { currentTenant, isPartnerView, isOwnerMode } = useTenant();
   const tenantPhone = currentTenant?.phone || '0911223344';
 
   // Tenant-scoped persistence key generators
@@ -407,9 +407,12 @@ export function StoreProvider({ children }) {
       }
     }
 
-    const totalRevenue = cart.reduce((acc, item) => acc + item.unitPrice * item.quantity, 0);
+    const subtotal = cart.reduce((acc, item) => acc + item.unitPrice * item.quantity, 0);
     const totalCost = cart.reduce((acc, item) => acc + item.costPrice * item.quantity, 0);
-    const totalProfit = totalRevenue - totalCost;
+    const taxRate = currentTenant?.enableVatTax ? 0.15 : 0;
+    const taxAmount = Math.round(subtotal * taxRate * 100) / 100;
+    const totalRevenue = Math.round((subtotal + taxAmount) * 100) / 100;
+    const totalProfit = subtotal - totalCost;
 
     let paidAmount = totalRevenue;
     let debtAmount = 0;
@@ -434,14 +437,37 @@ export function StoreProvider({ children }) {
       }
     }
 
-    const receiptNum = `RCP-${Math.floor(1000 + Math.random() * 9000)}`;
+    const parsedReceived = Number(customerDetails.amountReceived);
+    const amountReceived =
+      paymentMethod === 'credit'
+        ? paidAmount
+        : Number.isFinite(parsedReceived) && parsedReceived >= totalRevenue
+        ? parsedReceived
+        : totalRevenue;
+    const changeAmount =
+      paymentMethod === 'credit'
+        ? 0
+        : Math.max(0, Math.round((amountReceived - totalRevenue) * 100) / 100);
+
+    const nowDate = new Date();
+    const ymd = `${nowDate.getFullYear()}${String(nowDate.getMonth() + 1).padStart(2, '0')}${String(nowDate.getDate()).padStart(2, '0')}`;
+    const todayPrefix = `#POS-${ymd}-`;
+    const todaySeq =
+      transactions.filter((t) => String(t.receiptNumber || '').startsWith(todayPrefix)).length + 1;
+    const receiptNum = `${todayPrefix}${String(todaySeq).padStart(3, '0')}`;
+
+    const activeCashierName = isOwnerMode
+      ? currentTenant?.ownerName || 'Owner'
+      : currentTenant?.cashierName || 'Cashier';
 
     const newTransaction = {
       id: `tx_${Date.now()}`,
       receiptNumber: receiptNum,
-      timestamp: new Date().toISOString(),
+      timestamp: nowDate.toISOString(),
       storeName: currentTenant?.shopName || 'Boutique Store',
+      storeLocation: currentTenant?.storeLocation || 'Addis Ababa, Ethiopia',
       storePhone: currentTenant?.phone || '',
+      cashierName: activeCashierName,
       paymentMethod,
       customerName: customerDetails.name || null,
       customerPhone: customerDetails.phone || null,
@@ -455,11 +481,17 @@ export function StoreProvider({ children }) {
         originalSellPrice: item.originalSellPrice,
         soldPrice: item.unitPrice,
         price: item.unitPrice,
+        sourceType: item.sourceType || 'merkato',
         image: item.image
       })),
+      subtotal,
+      taxRate,
+      taxAmount,
       totalRevenue,
       totalCost,
       totalProfit,
+      amountReceived,
+      changeAmount,
       paidAmount,
       debtAmount,
       downpaymentMethod: paidAmount > 0 && paymentMethod === 'credit' ? downpaymentMethod : null,

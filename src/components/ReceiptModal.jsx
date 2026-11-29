@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useStore } from '../context/StoreContext';
 import { useTenant } from '../context/TenantContext';
 import {
@@ -12,11 +12,17 @@ import {
   MessageSquare,
   Copy,
   Check,
-  Sparkles,
-  FileText
+  FileText,
+  Printer,
+  Download,
+  Lock,
+  Crown,
+  MapPin,
+  Phone as PhoneIcon
 } from 'lucide-react';
+import html2canvas from 'html2canvas';
 import { formatETB, PAYMENT_METHOD_CONFIG } from '../utils/constants';
-import { playTapSound, playSuccessChime } from '../utils/sound';
+import { playTapSound, playSuccessChime, playWarningSound } from '../utils/sound';
 import {
   generateDigitalReceiptText,
   getTelegramShareUrl,
@@ -25,289 +31,589 @@ import {
   formatPaymentChannel,
   normalizeReceiptNumber
 } from '../utils/receiptGenerator';
+import {
+  encodeCode128B,
+  getReceiptBarcodeValue,
+  canPrintThermalReceipt,
+  printThermalReceipt
+} from '../utils/thermalPrinter';
+
+function formatReceiptMoney(value) {
+  const num = Number(value) || 0;
+  return `${num.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  })} ETB`;
+}
 
 export default function ReceiptModal() {
   const { receiptModal, setReceiptModal, setActiveTab, showToast } = useStore();
-  const { currentTenant } = useTenant();
+  const { currentTenant, setPaymentModalOpen, isOwnerMode } = useTenant();
 
   const [copiedText, setCopiedText] = useState(false);
   const [showRawText, setShowRawText] = useState(false);
+  const [isSavingImage, setIsSavingImage] = useState(false);
+  const [isPrinting, setIsPrinting] = useState(false);
+  const [printGateModalOpen, setPrintGateModalOpen] = useState(false);
+
+  const thermalPaperRef = useRef(null);
 
   if (!receiptModal) return null;
 
-  // 1. Dynamic Store Profile Binding (never hardcoded)
+  // 1. Dynamic Store Profile Binding
   const storeName = receiptModal.storeName || currentTenant?.shopName || 'Boutique Store';
+  const storeLocation =
+    receiptModal.storeLocation || currentTenant?.storeLocation || 'Addis Ababa, Ethiopia';
   const storePhone = receiptModal.storePhone || currentTenant?.phone || '';
+  const cashierName =
+    receiptModal.cashierName ||
+    (isOwnerMode
+      ? currentTenant?.ownerName || 'Owner'
+      : currentTenant?.cashierName || 'Cashier');
   const cleanReceiptNumber = normalizeReceiptNumber(receiptModal.receiptNumber);
 
-  // 2. Dynamic Payment Method Configuration
+  const customConfig =
+    currentTenant?.custom_receipt_config || currentTenant?.customReceiptConfig || null;
+
+  // 2. Dynamic Payment & Totals
   const paymentChannelLabel = formatPaymentChannel(receiptModal.paymentMethod);
   const paymentConfig = PAYMENT_METHOD_CONFIG[receiptModal.paymentMethod] || {
     label: paymentChannelLabel,
     badgeClass: 'bg-stone-100 text-stone-800 border-stone-200'
   };
 
-  const isPartialCredit = receiptModal.paymentMethod === 'credit' && receiptModal.debtAmount > 0;
+  const isPartialCredit =
+    receiptModal.paymentMethod === 'credit' && Number(receiptModal.debtAmount) > 0;
 
-  // 3. Dynamic Digital Receipt Text (100% Plain-Text with Bold Markdown)
+  const itemsList = Array.isArray(receiptModal.items) ? receiptModal.items : [];
+  const computedSubtotal =
+    receiptModal.subtotal !== undefined && receiptModal.subtotal !== null
+      ? Number(receiptModal.subtotal)
+      : itemsList.reduce(
+          (acc, item) =>
+            acc +
+            Number(item.soldPrice ?? item.price ?? item.unitPrice ?? 0) *
+              (Number(item.quantity) || 1),
+          0
+        );
+  const taxAmount = Number(receiptModal.taxAmount || 0);
+  const totalAmount = Number(receiptModal.totalRevenue ?? computedSubtotal + taxAmount);
+
+  const amountReceived =
+    receiptModal.amountReceived !== undefined && receiptModal.amountReceived !== null
+      ? Number(receiptModal.amountReceived)
+      : receiptModal.paymentMethod === 'credit'
+      ? Number(receiptModal.paidAmount || 0)
+      : totalAmount;
+
+  const changeAmount =
+    receiptModal.changeAmount !== undefined && receiptModal.changeAmount !== null
+      ? Number(receiptModal.changeAmount)
+      : Math.max(0, amountReceived - totalAmount);
+
+  // Format Timestamp e.g. "Nov 29, 2026  04:32 PM"
+  const txDate = receiptModal.timestamp ? new Date(receiptModal.timestamp) : new Date();
+  const formattedReceiptDate = txDate.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric'
+  });
+  const formattedReceiptTime = txDate.toLocaleTimeString('en-US', {
+    hour: '2-digit',
+    minute: '2-digit'
+  });
+
+  // Scannable Code128B Barcode SVG Bars
+  const barcodeDigits = getReceiptBarcodeValue(cleanReceiptNumber, receiptModal.timestamp);
+  const encodedBarcode = encodeCode128B(barcodeDigits);
+
+  // 3. Hardware Thermal Print Tier Gate (Strict 2-Year Plan Only)
+  const hasThermalPrintAccess = canPrintThermalReceipt(currentTenant);
+
+  // 4. Plain-Text Digital Receipt (for WhatsApp, Telegram, SMS, Copy)
   const receiptText = generateDigitalReceiptText({
     storeName,
+    storeLocation,
     storePhone,
+    cashierName,
     receiptNumber: receiptModal.receiptNumber,
     timestamp: receiptModal.timestamp,
     paymentMethod: receiptModal.paymentMethod,
     items: receiptModal.items,
-    totalAmount: receiptModal.totalRevenue,
+    subtotal: computedSubtotal,
+    taxAmount,
+    totalAmount,
+    amountReceived,
+    changeAmount,
     paidAmount: receiptModal.paidAmount,
-    debtAmount: receiptModal.debtAmount
+    debtAmount: receiptModal.debtAmount,
+    customReceiptConfig: customConfig
   });
 
-  // 1. Direct Telegram Share (Plain text only, url=&text=...)
+  const handleClose = () => {
+    playTapSound();
+    setReceiptModal(null);
+  };
+
+  const handleViewDebt = () => {
+    playTapSound();
+    setReceiptModal(null);
+    setActiveTab('debt');
+  };
+
   const handleTelegramShare = () => {
     playTapSound();
-    window.open(getTelegramShareUrl(receiptText), '_blank');
+    window.open(getTelegramShareUrl(receiptText), '_blank', 'noopener,noreferrer');
   };
 
-  // 2. Direct WhatsApp Share
   const handleWhatsAppShare = () => {
     playTapSound();
-    window.open(getWhatsAppShareUrl(receiptText, receiptModal.customerPhone), '_blank');
+    window.open(getWhatsAppShareUrl(receiptText), '_blank', 'noopener,noreferrer');
   };
 
-  // 3. Direct Normal Message (SMS) Share
   const handleSmsShare = () => {
     playTapSound();
-    const smsUrl = getSmsShareUrl(receiptText, receiptModal.customerPhone);
-    window.location.href = smsUrl;
+    window.location.href = getSmsShareUrl(receiptText);
   };
 
-  // 4. Copy Slip Text directly to Clipboard
   const handleCopyText = async () => {
-    playSuccessChime();
     try {
-      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(receiptText);
-      } else {
-        const textarea = document.createElement('textarea');
-        textarea.value = receiptText;
-        document.body.appendChild(textarea);
-        textarea.select();
-        document.execCommand('copy');
-        document.body.removeChild(textarea);
-      }
+      await navigator.clipboard.writeText(receiptText);
+      playSuccessChime();
       setCopiedText(true);
-      showToast('Receipt copied to clipboard! Paste directly into SMS or Chat.', 'info');
+      showToast('Digital receipt text copied to clipboard!', 'success');
       setTimeout(() => setCopiedText(false), 2500);
     } catch {
-      showToast('Could not copy automatically. You can view & copy from Text Slip Preview.', 'warning');
+      showToast('Failed to copy text', 'error');
     }
   };
 
-  // 5. System Web Share API
   const handleNativeShare = async () => {
     playTapSound();
-    if (typeof navigator !== 'undefined' && navigator.share) {
+    if (navigator.share) {
       try {
         await navigator.share({
-          title: `Receipt #${cleanReceiptNumber}`,
+          title: `${storeName} Receipt #${cleanReceiptNumber}`,
           text: receiptText
         });
-        showToast('Receipt shared via system share!', 'success');
-      } catch (err) {
-        if (err.name !== 'AbortError') {
-          handleCopyText();
-        }
+      } catch {
+        // User cancelled share
       }
     } else {
       handleCopyText();
     }
   };
 
-  const handleClose = () => {
+  const handleSaveReceiptImage = async () => {
+    if (!thermalPaperRef.current || isSavingImage) return;
     playTapSound();
-    setReceiptModal(null);
-    setActiveTab('sell');
+    setIsSavingImage(true);
+    try {
+      const canvas = await html2canvas(thermalPaperRef.current, {
+        scale: 3,
+        backgroundColor: '#ffffff',
+        useCORS: true,
+        logging: false
+      });
+      const dataUrl = canvas.toDataURL('image/png');
+      const link = document.createElement('a');
+      link.download = `Receipt-${cleanReceiptNumber}.png`;
+      link.href = dataUrl;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      playSuccessChime();
+      showToast('Receipt saved as image! Ready to send or print.', 'success');
+    } catch (err) {
+      console.error('Receipt image save failed:', err);
+      showToast('Could not generate receipt image on this browser.', 'error');
+    } finally {
+      setIsSavingImage(false);
+    }
+  };
+
+  const handlePhysicalThermalPrint = async () => {
+    if (!hasThermalPrintAccess) {
+      playWarningSound();
+      setPrintGateModalOpen(true);
+      return;
+    }
+
+    playTapSound();
+    setIsPrinting(true);
+    try {
+      const result = await printThermalReceipt({
+        storeName,
+        storeLocation,
+        storePhone,
+        receiptNumber: cleanReceiptNumber,
+        dateTimeText: `${formattedReceiptDate} ${formattedReceiptTime}`,
+        cashierName,
+        items: itemsList,
+        subtotal: computedSubtotal,
+        taxAmount,
+        totalAmount,
+        paymentMethodLabel: paymentChannelLabel,
+        amountReceived,
+        changeAmount,
+        paidAmount: receiptModal.paidAmount,
+        debtAmount: receiptModal.debtAmount,
+        barcodeValue: barcodeDigits,
+        customFooter: customConfig?.custom_footer || ''
+      });
+
+      if (result.ok) {
+        playSuccessChime();
+        if (result.mode === 'bluetooth_ble') {
+          showToast('Printed cleanly to Bluetooth Thermal Printer!', 'success');
+        }
+      } else {
+        playWarningSound();
+        showToast(result.message || 'Thermal printer not connected.', 'warning');
+      }
+    } finally {
+      setIsPrinting(false);
+    }
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 animate-in fade-in duration-200">
-      <div className="bg-white w-full max-w-sm rounded-3xl shadow-float overflow-hidden flex flex-col max-h-[92vh] border border-stone-200">
-        {/* Success Header */}
-        <div className="bg-gradient-to-br from-boutique-600 to-boutique-800 text-white p-5 text-center relative">
+    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-150">
+      <div className="bg-stone-100 w-full max-w-md rounded-3xl shadow-float overflow-hidden flex flex-col max-h-[94vh] border border-stone-200">
+        {/* Top Banner */}
+        <div className="bg-emerald-600 px-4 py-3 text-white flex items-center justify-between shrink-0">
+          <div className="flex items-center space-x-2">
+            <CheckCircle2 className="w-5 h-5 text-emerald-100" />
+            <div>
+              <h2 className="text-sm font-extrabold leading-tight">Sale Completed!</h2>
+              <p className="text-[10px] text-emerald-100">
+                Stock deducted · Thermal &amp; Digital Slip Ready
+              </p>
+            </div>
+          </div>
           <button
             onClick={handleClose}
-            className="absolute right-3.5 top-3.5 w-8 h-8 rounded-full bg-white/20 text-white flex items-center justify-center hover:bg-white/30 transition active-press"
-            aria-label="Close"
+            className="p-1.5 rounded-full bg-white/20 hover:bg-white/30 transition"
+            aria-label="Close receipt"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4 text-white" />
           </button>
-
-          <div className="w-12 h-12 bg-white/20 rounded-2xl flex items-center justify-center mx-auto mb-2 backdrop-blur-xs shadow-inner">
-            <CheckCircle2 className="w-7 h-7 text-amber-300" />
-          </div>
-
-          <h2 className="text-xl font-black tracking-tight">Sale Completed!</h2>
-          <p className="text-xs text-boutique-100 font-medium">
-            Inventory variant stock updated
-          </p>
-
-          <div className="mt-3 inline-flex items-center space-x-2 bg-white/15 px-3 py-1 rounded-full text-xs font-semibold backdrop-blur-xs">
-            <span>#{cleanReceiptNumber}</span>
-            <span>&bull;</span>
-            <span>
-              {new Date(receiptModal.timestamp).toLocaleTimeString([], {
-                hour: '2-digit',
-                minute: '2-digit'
-              })}
-            </span>
-          </div>
         </div>
 
-        {/* Receipt Slip Content */}
-        <div className="p-4 overflow-y-auto space-y-3.5 text-stone-800 text-xs">
-          {/* Shop Header Identity (Dynamic) */}
-          <div className="text-center pb-2 border-b border-stone-200">
-            <h3 className="font-extrabold text-stone-900 text-sm flex items-center justify-center space-x-1.5">
-              <span>🌸</span>
-              <span className="truncate">{storeName.toUpperCase()}</span>
-            </h3>
-            {storePhone && (
-              <p className="text-[11px] text-stone-500 font-medium">
-                Retail Counter: {storePhone}
-              </p>
-            )}
-          </div>
+        {/* Scrollable Receipt Area */}
+        <div className="overflow-y-auto flex-1 p-3 sm:p-4 space-y-3 hide-scrollbar">
+          {/* Partial Credit Warning Banner (Outside Printable Sheet) */}
+          {isPartialCredit && (
+            <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between">
+              <div className="flex items-center space-x-2">
+                <UserCheck className="w-4 h-4 text-amber-700 shrink-0" />
+                <div>
+                  <p className="text-xs font-extrabold text-amber-950">
+                    {receiptModal.customerName || 'Credit Customer'}
+                  </p>
+                  <p className="text-[11px] font-bold text-amber-800">
+                    Unpaid Balance: {formatETB(receiptModal.debtAmount)}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={handleViewDebt}
+                className="px-2.5 py-1.5 rounded-lg bg-amber-600 text-white text-[11px] font-bold hover:bg-amber-700"
+              >
+                Debt Book
+              </button>
+            </div>
+          )}
 
-          {/* Payment Channel Badge */}
-          <div className="flex items-center justify-between p-2.5 rounded-xl bg-stone-50 border border-stone-200">
-            <span className="font-semibold text-stone-500">Payment Channel:</span>
-            <span className={`px-2.5 py-1 rounded-lg font-bold text-xs border ${paymentConfig.badgeClass}`}>
+          {/* Toggle Raw Text Preview */}
+          <div className="flex items-center justify-between px-1">
+            <span
+              className={`px-2 py-0.5 rounded-md border text-[10px] font-extrabold ${paymentConfig.badgeClass}`}
+            >
               {paymentChannelLabel}
             </span>
+            <button
+              type="button"
+              onClick={() => {
+                playTapSound();
+                setShowRawText((prev) => !prev);
+              }}
+              className="flex items-center space-x-1 text-[11px] font-bold text-stone-600 hover:text-stone-900 bg-white px-2.5 py-1 rounded-lg border border-stone-200 shadow-2xs"
+            >
+              <FileText className="w-3 h-3" />
+              <span>{showRawText ? 'Thermal Paper View' : 'Plain Text Preview'}</span>
+            </button>
           </div>
 
-          {/* Customer info if recorded */}
-          {receiptModal.customerName && (
-            <div className="flex items-center justify-between p-2.5 rounded-xl bg-stone-50 border border-stone-200">
-              <span className="font-semibold text-stone-500">Customer:</span>
-              <span className="font-bold text-stone-900">
-                {receiptModal.customerName} {receiptModal.customerPhone ? `(${receiptModal.customerPhone})` : ''}
-              </span>
+          {showRawText ? (
+            <div className="bg-stone-900 text-emerald-300 font-mono text-[11px] p-4 rounded-xl leading-relaxed whitespace-pre-wrap select-all shadow-inner border border-stone-800">
+              {receiptText}
             </div>
-          )}
+          ) : (
+            /* Crisp Authentic Thermal Paper Layout (58mm/80mm Printable Sheet) */
+            <div
+              ref={thermalPaperRef}
+              className="thermal-print-sheet bg-white text-stone-950 mx-auto w-full max-w-[340px] rounded-xl shadow-md border border-stone-200 px-4 pt-4 pb-5 font-mono"
+            >
+              {/* Top Dashed Tear Line */}
+              <div className="border-t-2 border-dashed border-stone-400 mb-3" />
 
-          {/* Partial Credit Notice if applicable */}
-          {isPartialCredit && (
-            <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 space-y-1">
-              <div className="flex items-center justify-between font-bold">
-                <span className="flex items-center space-x-1">
-                  <UserCheck className="w-3.5 h-3.5 text-amber-700" />
-                  <span>Paid Now:</span>
-                </span>
-                <span className="text-emerald-700 font-black">
-                  {formatETB(receiptModal.paidAmount || 0)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between font-bold pt-1 border-t border-amber-200/60">
-                <span>Remaining Debt:</span>
-                <span className="text-amber-950 font-black">
-                  {formatETB(receiptModal.debtAmount)}
-                </span>
-              </div>
-            </div>
-          )}
-
-          {/* Purchased Items List */}
-          <div className="space-y-2 border-t border-b border-dashed border-stone-200 py-3">
-            <p className="font-bold text-stone-500 uppercase tracking-wider text-[10px]">
-              Purchased Items ({receiptModal.items.reduce((a, b) => a + (Number(b.quantity) || 1), 0)})
-            </p>
-            {receiptModal.items.map((item, idx) => (
-              <div key={idx} className="flex items-center justify-between space-x-2 py-0.5">
-                <div className="flex items-center space-x-2 min-w-0">
-                  {item.image ? (
-                    <img
-                      src={item.image}
-                      alt={item.name || item.productName}
-                      className="w-8 h-8 rounded-lg object-cover bg-stone-100 border border-stone-200 shrink-0"
-                    />
-                  ) : (
-                    <div className="w-8 h-8 rounded-lg bg-stone-100 border border-stone-200 flex items-center justify-center font-bold text-stone-400 shrink-0">
-                      👕
-                    </div>
-                  )}
-                  <div className="min-w-0">
-                    <p className="font-bold text-stone-900 truncate text-xs">
-                      {item.name || item.productName}
-                    </p>
-                    <p className="text-[11px] text-stone-500">
-                      Size: <span className="font-semibold text-stone-700">{item.size}</span> × {item.quantity}
-                    </p>
-                  </div>
+              {/* Custom VIP Header / Store Identity */}
+              <div className="text-center space-y-1 pb-3">
+                {customConfig?.custom_header && (
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-stone-600">
+                    {customConfig.custom_header}
+                  </p>
+                )}
+                {customConfig?.logo_url && (
+                  <img
+                    src={customConfig.logo_url}
+                    alt={storeName}
+                    className="h-9 mx-auto object-contain mb-1 grayscale contrast-125"
+                  />
+                )}
+                <h3 className="text-lg font-black tracking-tight text-stone-950 leading-snug">
+                  {storeName}
+                </h3>
+                <div className="flex items-center justify-center space-x-1 text-[11px] font-semibold text-stone-700">
+                  <MapPin className="w-3 h-3 text-stone-800 shrink-0" />
+                  <span>{storeLocation}</span>
                 </div>
-                <div className="text-right shrink-0">
-                  <span className="font-extrabold text-stone-900 text-xs">
-                    {formatETB((item.price ?? item.soldPrice ?? item.unitPrice ?? 0) * (item.quantity || 1))}
+                {storePhone && (
+                  <div className="flex items-center justify-center space-x-1 text-[11px] font-semibold text-stone-700">
+                    <PhoneIcon className="w-3 h-3 text-stone-800 shrink-0" />
+                    <span>{storePhone}</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="border-t border-dashed border-stone-400 my-2.5" />
+
+              {/* Receipt Metadata */}
+              <div className="space-y-1 text-[11px] text-stone-800 py-0.5">
+                <div className="flex justify-between gap-2">
+                  <span className="font-black text-stone-950">Receipt No:</span>
+                  <span className="font-bold text-right">#{cleanReceiptNumber}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="font-semibold text-stone-700">Date:</span>
+                  <span className="text-right">
+                    {formattedReceiptDate} &nbsp;{formattedReceiptTime}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="font-semibold text-stone-700">Cashier:</span>
+                  <span className="font-bold text-stone-900 text-right">{cashierName}</span>
+                </div>
+              </div>
+
+              <div className="border-t border-dashed border-stone-400 my-2.5" />
+
+              {/* 4-Column Item Table: Qty | Item | Price | Total */}
+              <table className="w-full text-[11px] border-collapse">
+                <thead>
+                  <tr className="border-b border-dashed border-stone-400 text-stone-950">
+                    <th className="py-1 text-left font-black w-8">Qty</th>
+                    <th className="py-1 text-left font-black">Item</th>
+                    <th className="py-1 text-right font-black">Price</th>
+                    <th className="py-1 text-right font-black">Total</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stone-100">
+                  {itemsList.map((item, idx) => {
+                    const qty = Number(item.quantity) || 1;
+                    const unitPrice = Number(item.soldPrice ?? item.price ?? item.unitPrice ?? 0);
+                    const lineTotal = unitPrice * qty;
+                    const itemName = item.name || item.productName || 'Item';
+                    return (
+                      <tr key={`${item.productId || idx}-${item.size || idx}`} className="align-top">
+                        <td className="py-1.5 font-bold text-stone-900 pr-1">{qty}</td>
+                        <td className="py-1.5 pr-1.5">
+                          <div className="font-bold text-stone-950 leading-tight">{itemName}</div>
+                          {item.size && (
+                            <div className="text-[9px] text-stone-500">Size: {item.size}</div>
+                          )}
+                        </td>
+                        <td className="py-1.5 text-right text-stone-700 whitespace-nowrap pr-1.5">
+                          {unitPrice.toLocaleString()}
+                        </td>
+                        <td className="py-1.5 text-right font-bold text-stone-950 whitespace-nowrap">
+                          {lineTotal.toLocaleString()}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+
+              <div className="border-t border-dashed border-stone-400 my-2.5" />
+
+              {/* Subtotal, Optional Tax (15%) & Bold Total */}
+              <div className="space-y-1 text-[11px] text-stone-800">
+                <div className="flex justify-between items-center">
+                  <span className="font-semibold">Subtotal:</span>
+                  <span className="font-bold text-stone-950">
+                    {formatReceiptMoney(computedSubtotal)}
+                  </span>
+                </div>
+
+                {taxAmount > 0 && (
+                  <div className="flex justify-between items-center">
+                    <span className="font-semibold">Tax (15%):</span>
+                    <span className="font-bold text-stone-950">
+                      {formatReceiptMoney(taxAmount)}
+                    </span>
+                  </div>
+                )}
+
+                <div className="flex justify-between items-baseline pt-1">
+                  <span className="text-base font-black text-stone-950">Total:</span>
+                  <span className="text-lg font-black text-stone-950">
+                    {formatReceiptMoney(totalAmount)}
                   </span>
                 </div>
               </div>
-            ))}
-          </div>
 
-          {/* Total Row */}
-          <div className="flex justify-between items-baseline pt-1">
-            <span className="font-extrabold text-stone-900 text-sm">Total Amount</span>
-            <span className="font-black text-boutique-700 text-lg">
-              {formatETB(receiptModal.totalRevenue)}
-            </span>
-          </div>
+              <div className="border-t border-dashed border-stone-400 my-2.5" />
 
-          {/* Owner Net Profit Insight */}
-          {receiptModal.totalProfit !== undefined && receiptModal.totalProfit !== null && (
-            <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 flex items-center justify-between">
-              <div className="flex items-center space-x-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
-                <span className="text-[11px] font-bold">Your Net Profit:</span>
+              {/* Payment Method, Amount Received & Change */}
+              <div className="space-y-1 text-[11px] text-stone-800">
+                <div className="flex justify-between gap-2">
+                  <span className="font-semibold">Payment Method:</span>
+                  <span className="font-bold text-stone-950 text-right">
+                    {paymentChannelLabel}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="font-semibold">
+                    {receiptModal.paymentMethod === 'credit' ? 'Paid Now:' : 'Amount Received:'}
+                  </span>
+                  <span className="font-bold text-stone-950">
+                    {formatReceiptMoney(amountReceived)}
+                  </span>
+                </div>
+                {receiptModal.paymentMethod === 'credit' ? (
+                  <div className="flex justify-between gap-2">
+                    <span className="font-semibold">Remaining Debt:</span>
+                    <span className="font-black text-stone-950">
+                      {formatReceiptMoney(receiptModal.debtAmount || 0)}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="flex justify-between gap-2">
+                    <span className="font-semibold">Change:</span>
+                    <span className="font-bold text-stone-950">
+                      {formatReceiptMoney(changeAmount)}
+                    </span>
+                  </div>
+                )}
               </div>
-              <span className="font-black text-xs text-emerald-700">
-                +{formatETB(receiptModal.totalProfit)}
-              </span>
+
+              <div className="border-t border-dashed border-stone-400 my-3" />
+
+              {/* Footer: Thank You + Heart + Custom Footer + Scannable Code128 Barcode */}
+              <div className="text-center space-y-2">
+                <p className="text-xs font-bold text-stone-900">Thank you for shopping with us!</p>
+                <div className="text-stone-950 text-base leading-none select-none" aria-hidden="true">
+                  ♥
+                </div>
+
+                {customConfig?.custom_footer && (
+                  <p className="text-[10px] font-semibold text-stone-600 px-2">
+                    {customConfig.custom_footer}
+                  </p>
+                )}
+                {customConfig?.social_links && (
+                  <p className="text-[10px] font-bold text-stone-700">{customConfig.social_links}</p>
+                )}
+
+                {/* Scannable Code128B Barcode SVG */}
+                <div className="pt-1 flex flex-col items-center">
+                  <svg
+                    viewBox={`0 0 ${encodedBarcode.totalWidth} 44`}
+                    className="w-52 h-11 text-stone-950"
+                    role="img"
+                    aria-label={`Receipt barcode ${barcodeDigits}`}
+                  >
+                    <rect x="0" y="0" width={encodedBarcode.totalWidth} height="44" fill="#ffffff" />
+                    {encodedBarcode.rects.map((bar, idx) => (
+                      <rect
+                        key={idx}
+                        x={bar.x}
+                        y={2}
+                        width={bar.width}
+                        height={40}
+                        fill="#000000"
+                      />
+                    ))}
+                  </svg>
+                  <p className="text-xs font-bold tracking-[0.22em] text-stone-900 mt-1">
+                    {barcodeDigits}
+                  </p>
+                </div>
+
+                <div className="flex items-center justify-center gap-2 pt-1 text-[10px] font-semibold text-stone-600">
+                  <span className="flex-1 border-t border-dashed border-stone-400" />
+                  <span>Visit us again!</span>
+                  <span className="flex-1 border-t border-dashed border-stone-400" />
+                </div>
+              </div>
             </div>
           )}
 
-          {/* Plain-Text Receipt Preview Toggle */}
-          <div className="pt-1">
+          {/* Thermal Print Hardware Button (Strict 2-Year VIP Gate) + Save Image (All Users) */}
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
-              onClick={() => setShowRawText(!showRawText)}
-              className="w-full text-[11px] font-bold text-stone-500 hover:text-stone-800 flex items-center justify-between py-1.5 px-2 rounded-lg hover:bg-stone-100 transition"
+              onClick={handlePhysicalThermalPrint}
+              disabled={isPrinting}
+              className={`py-2.5 px-3 rounded-xl font-extrabold text-xs flex items-center justify-center space-x-1.5 active-press transition min-h-[46px] ${
+                hasThermalPrintAccess
+                  ? 'bg-stone-900 hover:bg-black text-white shadow-sm'
+                  : 'bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-300'
+              }`}
             >
-              <span className="flex items-center space-x-1.5">
-                <FileText className="w-3.5 h-3.5 text-stone-400" />
-                <span>{showRawText ? 'Hide Text Slip Preview' : 'Show Text Slip Preview'}</span>
-              </span>
-              <span className="text-[10px] text-boutique-600 uppercase font-black">
-                {showRawText ? '▲ Collapse' : '▼ View Plain Text'}
-              </span>
+              {hasThermalPrintAccess ? (
+                <Printer className="w-4 h-4 text-emerald-400 shrink-0" />
+              ) : (
+                <Lock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+              )}
+              <div className="text-left leading-tight">
+                <div className="flex items-center space-x-1">
+                  <span>{isPrinting ? 'Printing...' : 'Print Receipt'}</span>
+                  {!hasThermalPrintAccess && (
+                    <span className="px-1 py-0.2 rounded bg-amber-200 text-amber-900 text-[8px] font-black uppercase">
+                      2-Yr VIP
+                    </span>
+                  )}
+                </div>
+                <span className="text-[9px] font-medium opacity-80 block">ብሉቱዝ / ፕሪንተር</span>
+              </div>
             </button>
 
-            {showRawText && (
-              <pre className="mt-2 text-[10px] font-mono text-stone-700 whitespace-pre-wrap bg-stone-50 p-2.5 rounded-xl border border-stone-200 leading-relaxed max-h-40 overflow-y-auto select-all">
-                {receiptText}
-              </pre>
-            )}
+            <button
+              type="button"
+              onClick={handleSaveReceiptImage}
+              disabled={isSavingImage || showRawText}
+              className="py-2.5 px-3 rounded-xl bg-white hover:bg-stone-50 text-stone-800 border border-stone-200 font-extrabold text-xs flex items-center justify-center space-x-1.5 active-press transition min-h-[46px] disabled:opacity-50"
+            >
+              <Download className="w-4 h-4 text-boutique-600 shrink-0" />
+              <div className="text-left leading-tight">
+                <span className="block">{isSavingImage ? 'Saving...' : 'Save Image'}</span>
+                <span className="text-[9px] font-medium text-stone-500 block">
+                  PNG Thermal Slip
+                </span>
+              </div>
+            </button>
           </div>
         </div>
 
-        {/* Dynamic Digital Sharing Action Bar */}
-        <div className="p-3.5 bg-stone-50 border-t border-stone-200 space-y-2.5">
-          {/* Primary Channels: Telegram, WhatsApp, Normal Message / SMS */}
+        {/* Sticky Multi-Channel Digital Receipt Action Bar (All Tiers) */}
+        <div className="p-3.5 bg-white border-t border-stone-200 space-y-2 shrink-0">
           <div className="grid grid-cols-3 gap-2">
-            {/* Telegram Button */}
             <button
               type="button"
               onClick={handleTelegramShare}
-              className="py-2.5 px-2 rounded-xl bg-sky-500 hover:bg-sky-600 text-white font-extrabold flex flex-col items-center justify-center text-center shadow-2xs active-press transition min-h-[48px]"
+              className="py-2 px-2 rounded-xl bg-sky-500 hover:bg-sky-600 text-white font-extrabold flex flex-col items-center justify-center text-center shadow-2xs active-press transition min-h-[44px]"
               title="Share via Telegram"
             >
               <div className="flex items-center space-x-1">
@@ -317,11 +623,10 @@ export default function ReceiptModal() {
               <span className="text-[9px] text-sky-100 font-medium">Instant Slip</span>
             </button>
 
-            {/* WhatsApp Button */}
             <button
               type="button"
               onClick={handleWhatsAppShare}
-              className="py-2.5 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold flex flex-col items-center justify-center text-center shadow-2xs active-press transition min-h-[48px]"
+              className="py-2 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold flex flex-col items-center justify-center text-center shadow-2xs active-press transition min-h-[44px]"
               title="Share via WhatsApp"
             >
               <div className="flex items-center space-x-1">
@@ -331,11 +636,10 @@ export default function ReceiptModal() {
               <span className="text-[9px] text-emerald-100 font-medium">Instant Slip</span>
             </button>
 
-            {/* Normal Message / SMS Button */}
             <button
               type="button"
               onClick={handleSmsShare}
-              className="py-2.5 px-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold flex flex-col items-center justify-center text-center shadow-2xs active-press transition min-h-[48px]"
+              className="py-2 px-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold flex flex-col items-center justify-center text-center shadow-2xs active-press transition min-h-[44px]"
               title="Share via Normal SMS Message"
             >
               <div className="flex items-center space-x-1">
@@ -346,7 +650,6 @@ export default function ReceiptModal() {
             </button>
           </div>
 
-          {/* Secondary Actions: Copy Text & System Share */}
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
@@ -354,7 +657,7 @@ export default function ReceiptModal() {
               className={`py-2 px-2 rounded-xl font-bold flex items-center justify-center space-x-1.5 text-xs active-press transition ${
                 copiedText
                   ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                  : 'bg-stone-200 hover:bg-stone-300 text-stone-800'
+                  : 'bg-stone-100 hover:bg-stone-200 text-stone-800'
               }`}
             >
               {copiedText ? (
@@ -373,24 +676,79 @@ export default function ReceiptModal() {
             <button
               type="button"
               onClick={handleNativeShare}
-              className="py-2 px-2 rounded-xl bg-stone-200 hover:bg-stone-300 text-stone-800 font-bold flex items-center justify-center space-x-1.5 text-xs active-press transition"
+              className="py-2 px-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 font-bold flex items-center justify-center space-x-1.5 text-xs active-press transition"
             >
               <Share2 className="w-3.5 h-3.5 text-stone-700" />
               <span>System Share</span>
             </button>
           </div>
 
-          {/* Next Customer Button */}
           <button
             type="button"
             onClick={handleClose}
-            className="w-full py-3.5 px-4 rounded-xl bg-boutique-600 hover:bg-boutique-700 text-white font-extrabold shadow-md shadow-boutique-600/30 active-press transition flex items-center justify-center space-x-2 text-sm min-h-[48px]"
+            className="w-full py-3 px-4 rounded-xl bg-boutique-600 hover:bg-boutique-700 text-white font-extrabold shadow-md shadow-boutique-600/30 active-press transition flex items-center justify-center space-x-2 text-sm min-h-[46px]"
           >
             <span>Next Customer</span>
             <ArrowRight className="w-4 h-4" />
           </button>
         </div>
       </div>
+
+      {/* 2-Year VIP Hardware Printer Lock Prompt */}
+      {printGateModalOpen && (
+        <div
+          className="fixed inset-0 z-60 bg-black/70 flex items-center justify-center p-4 animate-in fade-in duration-150"
+          onClick={() => setPrintGateModalOpen(false)}
+        >
+          <div
+            className="bg-white w-full max-w-sm rounded-3xl p-5 shadow-float border border-amber-200 space-y-4 text-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center mx-auto">
+              <Crown className="w-6 h-6" />
+            </div>
+
+            <div className="space-y-1.5">
+              <h3 className="text-base font-black text-stone-900">
+                🔒 2-Year VIP Thermal Printer Feature
+              </h3>
+              <p className="text-xs font-semibold text-stone-700 leading-relaxed">
+                Hardware Thermal Printer Support (<span className="font-bold">ፕሪንተር ግንኙነት</span>) is
+                exclusively unlocked on the <span className="font-black text-amber-700">2-Year Plan</span>!
+              </p>
+              <p className="text-[11px] font-bold text-stone-600 bg-stone-50 p-2.5 rounded-xl border border-stone-200 leading-relaxed">
+                የብሉቱዝ እና ኮምፒውተር ደረሰኝ ፕሪንተር ግንኙነት የሚሰራው ለ2 ዓመት (2-Year VIP) ደንበኞች ብቻ ነው። አሁኑኑ
+                በማደስ ፕሪንተርዎን ያገናኙ!
+              </p>
+              <p className="text-[10px] text-emerald-700 font-bold">
+                💡 Digital sharing via Telegram, WhatsApp, SMS &amp; Save Image remains free on your current plan.
+              </p>
+            </div>
+
+            <div className="space-y-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  playTapSound();
+                  setPrintGateModalOpen(false);
+                  setReceiptModal(null);
+                  setPaymentModalOpen(true);
+                }}
+                className="w-full py-3 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-white font-black text-xs shadow-md active-press transition flex items-center justify-center space-x-1.5"
+              >
+                <span>🚀 Upgrade to 2-Year Plan Now</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPrintGateModalOpen(false)}
+                className="w-full py-2 rounded-xl text-xs font-bold text-stone-500 hover:text-stone-800"
+              >
+                Close · Continue with Digital Slip
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

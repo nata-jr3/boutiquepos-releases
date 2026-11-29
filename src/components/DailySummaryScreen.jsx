@@ -39,11 +39,13 @@ import DebtBookView from './DebtBookView';
 import AddExpenseModal from './AddExpenseModal';
 import DataBackupModal from './DataBackupModal';
 import DailyClosingModal from './DailyClosingModal';
+import AnalyticsDashboard from './AnalyticsDashboard';
 
 export default function DailySummaryScreen() {
   const { isCashierMode, isOwnerMode } = useTenant();
   const [closingModalOpen, setClosingModalOpen] = useState(false);
   const {
+    products,
     transactions,
     expenses,
     deleteExpense,
@@ -237,6 +239,15 @@ export default function DailySummaryScreen() {
               <span>ሒሳብ ዝጋ (EOD)</span>
             </button>
           </div>
+
+          {/* Executive Data-Analyst BI & Profit Dashboard (Owner Mode Only - 100% Local IndexedDB) */}
+          {!isCashierMode && (
+            <AnalyticsDashboard
+              transactions={transactions}
+              products={products}
+              expenses={expenses}
+            />
+          )}
 
           {/* Main Financial KPI Card: NET POCKET PROFIT FORMULA */}
           <div className="bg-gradient-to-br from-boutique-700 via-boutique-800 to-stone-900 rounded-3xl p-4 text-white shadow-soft space-y-3.5">
