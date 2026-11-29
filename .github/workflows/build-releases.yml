@@ -1,4 +1,4 @@
-name: Build & Release Android APK + Windows Desktop EXE
+name: Build & Release Android APK + Windows Desktop EXE (with OTA)
 
 on:
   push:
@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build-android:
-    name: Build Android APK
+    name: Build Android APK & OTA Bundle
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -37,6 +37,26 @@ jobs:
           npm run build
           npx cap sync android
 
+      - name: Package OTA web-bundle.zip & update-manifest.json
+        shell: bash
+        run: |
+          VERSION_TAG="${GITHUB_REF_NAME:-v1.0.0}"
+          CLEAN_VER="${VERSION_TAG#v}"
+          mkdir -p release-assets
+          (cd dist && zip -r ../release-assets/web-bundle.zip .)
+          CHECKSUM=$(sha256sum release-assets/web-bundle.zip | awk '{print $1}')
+          RELEASED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          cat <<EOF > release-assets/update-manifest.json
+          {
+            "version": "${CLEAN_VER}",
+            "bundleId": "${CLEAN_VER}",
+            "url": "https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/web-bundle.zip",
+            "checksum": "${CHECKSUM}",
+            "releasedAt": "${RELEASED_AT}"
+          }
+          EOF
+          cat release-assets/update-manifest.json
+
       - name: Generate temporary Android signing keystore
         run: |
           keytool -genkeypair -v \
@@ -60,18 +80,20 @@ jobs:
         run: |
           VERSION_TAG="${GITHUB_REF_NAME:-v1.0.0}"
           if [[ "$VERSION_TAG" != v* ]]; then VERSION_TAG="v1.0.0"; fi
-          mkdir -p release-assets
           APK_PATH=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
           cp "$APK_PATH" "release-assets/BoutiquePOS-${VERSION_TAG}.apk"
 
-      - name: Upload Android APK artifact
+      - name: Upload Android & OTA artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: android-apk
-          path: release-assets/*.apk
+          name: android-and-ota
+          path: |
+            release-assets/*.apk
+            release-assets/web-bundle.zip
+            release-assets/update-manifest.json
 
   build-windows:
-    name: Build Windows Desktop (.exe)
+    name: Build & Sign Windows Desktop (.exe + latest.json)
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -94,16 +116,36 @@ jobs:
       - name: Install npm dependencies
         run: npm ci
 
-      - name: Build Tauri v2 Windows NSIS installer (.exe)
+      - name: Build & sign Tauri v2 Windows NSIS installer + latest.json
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: "BoutiquePOS Cloud ${{ github.ref_name }}"
+          releaseBody: "BoutiquePOS Cloud Desktop (.exe) & Android (.apk) release with silent OTA updates."
+          releaseDraft: false
+          prerelease: false
+          includeUpdaterJson: true
+          args: --bundles nsis
+
+      - name: Build Windows NSIS installer on manual dispatch
+        if: "!startsWith(github.ref, 'refs/tags/v')"
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npx tauri build --bundles nsis
 
-      - name: Rename Windows EXE for release
+      - name: Copy friendly Setup EXE name for direct download
         shell: pwsh
         run: |
           $tag = "${{ github.ref_name }}"
           if (-not $tag.StartsWith("v")) { $tag = "v1.0.0" }
           New-Item -ItemType Directory -Force -Path "release-assets" | Out-Null
-          $exe = Get-ChildItem -Path "src-tauri\target\release\bundle\nsis" -Filter "*.exe" | Select-Object -First 1
+          $exe = Get-ChildItem -Path "src-tauri\target\release\bundle\nsis" -Filter "*-setup.exe" | Select-Object -First 1
           Copy-Item $exe.FullName -Destination "release-assets\BoutiquePOS-Setup-$tag.exe"
 
       - name: Upload Windows EXE artifact
@@ -113,15 +155,15 @@ jobs:
           path: release-assets/*.exe
 
   publish-release:
-    name: Publish GitHub Release
+    name: Attach Android APK, Friendly EXE & OTA Manifest to Release
     needs: [build-android, build-windows]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
-      - name: Download Android APK artifact
+      - name: Download Android & OTA artifacts
         uses: actions/download-artifact@v4
         with:
-          name: android-apk
+          name: android-and-ota
           path: release-assets
 
       - name: Download Windows EXE artifact
@@ -130,13 +172,16 @@ jobs:
           name: windows-exe
           path: release-assets
 
-      - name: Create GitHub Release & Upload Assets
+      - name: Upload APK, Setup EXE & Android OTA files to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ github.ref_name }}
           name: "BoutiquePOS Cloud ${{ github.ref_name }}"
           generate_release_notes: true
           files: |
             release-assets/BoutiquePOS-${{ github.ref_name }}.apk
             release-assets/BoutiquePOS-Setup-${{ github.ref_name }}.exe
+            release-assets/web-bundle.zip
+            release-assets/update-manifest.json
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -29,6 +29,7 @@ import RentSettingsModal from './components/RentSettingsModal';
 import ActivationWelcomeModal from './components/ActivationWelcomeModal';
 import GlobalAnnouncementBanner from './components/GlobalAnnouncementBanner';
 import { isNativeApp, lockMobilePortraitOrientation } from './utils/platformBridge';
+import { initAutoUpdater } from './utils/autoUpdater';
 import { AlertCircle, CheckCircle, Info } from 'lucide-react';
 
 function AppContent() {
@@ -43,7 +44,8 @@ function AppContent() {
     isCartOpen,
     setIsCartOpen,
     cartItemCount,
-    closeAllModals
+    closeAllModals,
+    showToast
   } = useStore();
 
   const { isOwnerMode, currentTenant, setPaymentModalOpen } = useTenant();
@@ -62,6 +64,17 @@ function AppContent() {
       }
     }
   }, [isOwnerMode, activeTab, canAddStock, canViewStock, setActiveTab]);
+
+  // Listen for OTA auto-update notifications
+  React.useEffect(() => {
+    const onOtaToast = (e) => {
+      if (e?.detail?.message && showToast) {
+        showToast(e.detail.message, 'info');
+      }
+    };
+    window.addEventListener('boutiquepos-ota-toast', onOtaToast);
+    return () => window.removeEventListener('boutiquepos-ota-toast', onOtaToast);
+  }, [showToast]);
 
   // Desktop Keyboard Shortcuts (F2 or / = Focus Search, Enter = Checkout, Esc = Close Modal)
   React.useEffect(() => {
@@ -354,6 +367,10 @@ class ErrorBoundary extends React.Component {
 }
 
 export default function App() {
+  React.useEffect(() => {
+    initAutoUpdater();
+  }, []);
+
   return (
     <ErrorBoundary>
       <LanguageProvider>

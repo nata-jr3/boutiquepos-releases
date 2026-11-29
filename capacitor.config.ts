@@ -15,6 +15,12 @@ const config: CapacitorConfig = {
   plugins: {
     SplashScreen: {
       launchShowDuration: 0
+    },
+    LiveUpdate: {
+      autoUpdateStrategy: 'background',
+      autoBlockRolledBackBundles: true,
+      autoDeleteBundles: true,
+      readyTimeout: 10000
     }
   }
 };
