@@ -1,6 +1,6 @@
 [package]
 name = "boutique-pos-desktop"
-version = "1.0.0"
+version = "1.0.1"
 description = "BoutiquePOS Cloud - Visual Retail POS & Stock ERP for Windows Desktop"
 authors = ["BoutiquePOS"]
 edition = "2021"
