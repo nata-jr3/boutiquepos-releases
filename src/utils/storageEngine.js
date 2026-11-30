@@ -156,6 +156,55 @@ export async function autoSave(key, data) {
   }
 }
 
+/**
+ * Atomic multi-key IndexedDB + LocalStorage commit.
+ * Ensures inventory stock updates and transaction records commit inside a single
+ * IndexedDB readwrite transaction so partial writes cannot leave inconsistent state.
+ * @param {Array<{ key: string, value: any }>} entries
+ */
+export async function idbAtomicCommit(entries = []) {
+  if (!Array.isArray(entries) || entries.length === 0) return true;
+  const timestamp = new Date().toISOString();
+
+  // 1. Synchronous LocalStorage mirror with rollback snapshot on quota error
+  const prevSnapshots = [];
+  try {
+    for (const { key, value } of entries) {
+      prevSnapshots.push({ key, prev: localStorage.getItem(key) });
+      localStorage.setItem(key, JSON.stringify(value));
+      localStorage.setItem(`${key}_autosaved_at`, timestamp);
+    }
+  } catch (err) {
+    for (const snap of prevSnapshots) {
+      try {
+        if (snap.prev === null) localStorage.removeItem(snap.key);
+        else localStorage.setItem(snap.key, snap.prev);
+      } catch {}
+    }
+    console.warn('idbAtomicCommit localStorage mirror failed:', err);
+  }
+
+  // 2. Single atomic IndexedDB readwrite transaction
+  try {
+    const db = await getIDB();
+    if (!db) return true;
+    return await new Promise((resolve) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      for (const { key, value } of entries) {
+        store.put(value, key);
+        store.put(timestamp, `${key}_autosaved_at`);
+      }
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
+    });
+  } catch (err) {
+    console.debug('idbAtomicCommit error', err);
+    return false;
+  }
+}
+
 // Auto-Load helper
 export function autoLoad(key, fallback) {
   try {

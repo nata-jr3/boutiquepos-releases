@@ -13,6 +13,7 @@ export default function Navbar() {
     cartItemCount,
     cartTotalRevenue,
     setIsCartOpen,
+    setActiveTab,
     setRentSettingsModalOpen,
     settingsModalOpen,
     setSettingsModalOpen
@@ -208,9 +209,15 @@ export default function Navbar() {
                   <span className="hidden sm:inline">Synced</span>
                 </div>
 
-                {/* Cart Drawer Trigger */}
+                {/* Cart Trigger (opens drawer on mobile; focuses Sell Counter on desktop) */}
                 <button
-                  onClick={() => setIsCartOpen(true)}
+                  onClick={() => {
+                    if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
+                      setActiveTab('sell');
+                    } else {
+                      setIsCartOpen(true);
+                    }
+                  }}
                   className={`relative flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl transition-all active-press min-h-[36px] ${
                     cartBounce ? 'scale-110 shadow-lg ring-2 ring-amber-400' : ''
                   } ${

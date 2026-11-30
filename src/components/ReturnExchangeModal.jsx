@@ -25,9 +25,10 @@ export default function ReturnExchangeModal() {
     processExchange
   } = useStore();
 
-  const { isCashierMode, currentTenant } = useTenant();
+  const { isCashierMode, isOwnerMode, currentTenant } = useTenant();
   const [mode, setMode] = useState('return'); // 'return' | 'exchange'
   const [selectedItemIndex, setSelectedItemIndex] = useState(0);
+  const [returnQty, setReturnQty] = useState(1);
   const [targetExchangeSize, setTargetExchangeSize] = useState('');
   const [refundMethod, setRefundMethod] = useState(PAYMENT_METHODS.CASH);
   const [pinModalOpen, setPinModalOpen] = useState(false);
@@ -39,9 +40,30 @@ export default function ReturnExchangeModal() {
   const prod = products.find((p) => p.id === currentItem?.productId);
   const availableSizes = Object.entries(prod?.sizes || {});
 
+  const soldQty = Number(currentItem?.quantity) || 1;
+  const alreadyReturnedQty = (returnExchangeModal.returns || [])
+    .filter(
+      (r) =>
+        (r.productId
+          ? r.productId === currentItem?.productId
+          : r.productName === currentItem?.productName) &&
+        r.size === currentItem?.size
+    )
+    .reduce((acc, r) => acc + (Number(r.quantity) || 0), 0);
+  const maxReturnableQty = Math.max(0, soldQty - alreadyReturnedQty);
+  const effectiveReturnQty = Math.min(Math.max(1, returnQty), Math.max(1, maxReturnableQty));
+  const unitRefund =
+    currentItem?.lineNet !== undefined && soldQty > 0
+      ? Number(currentItem.lineNet) / soldQty
+      : Number(currentItem?.soldPrice || 0);
+  const calculatedRefundTotal = Math.round(unitRefund * effectiveReturnQty * 100) / 100;
+
   const handleReturnSubmit = (e) => {
     e.preventDefault();
-    if (!currentItem) return;
+    if (!currentItem || maxReturnableQty <= 0) {
+      playWarningSound();
+      return;
+    }
 
     if (isCashierMode) {
       setPendingAction(() => () => executeReturn());
@@ -52,19 +74,37 @@ export default function ReturnExchangeModal() {
   };
 
   const executeReturn = () => {
-    processReturn(
+    const ok = processReturn(
       returnExchangeModal.id,
       {
         productId: currentItem.productId,
         productName: currentItem.productName,
         size: currentItem.size,
-        quantity: currentItem.quantity,
+        quantity: effectiveReturnQty,
         soldPrice: currentItem.soldPrice,
         costPrice: currentItem.costPrice
       },
       refundMethod
     );
-    setReturnExchangeModal(null);
+    if (ok) {
+      logSecurityEvent({
+        event_type: AUDIT_EVENT_TYPES.RETURN_OR_EXCHANGE,
+        details: {
+          type: 'RETURN',
+          receiptNumber: returnExchangeModal.receiptNumber,
+          productName: currentItem.productName,
+          size: currentItem.size,
+          quantity: effectiveReturnQty,
+          refundAmount: calculatedRefundTotal,
+          refundMethod
+        },
+        tenant_phone: currentTenant?.phone,
+        shop_name: currentTenant?.shopName,
+        cashier_name: isOwnerMode ? 'Master Owner' : (currentTenant?.cashierName || 'Staff'),
+        device_fingerprint: currentTenant?.deviceFingerprint
+      });
+      setReturnExchangeModal(null);
+    }
   };
 
   const handleExchangeSubmit = (e) => {
@@ -179,6 +219,7 @@ export default function ReturnExchangeModal() {
                   onClick={() => {
                     playTapSound();
                     setSelectedItemIndex(idx);
+                    setReturnQty(1);
                     setTargetExchangeSize('');
                   }}
                   className={`w-full p-2.5 rounded-2xl border flex items-center justify-between text-left transition ${
@@ -210,59 +251,104 @@ export default function ReturnExchangeModal() {
             </div>
           </div>
 
-          {/* Mode 1: Full Return Details */}
+          {/* Mode 1: Partial or Full Return Details */}
           {mode === 'return' && (
             <form onSubmit={handleReturnSubmit} className="space-y-3 pt-1">
-              <div className="p-3 bg-rose-50 rounded-2xl border border-rose-200 text-xs space-y-1.5 text-rose-950">
-                <span className="font-bold flex items-center space-x-1">
-                  <RotateCcw className="w-3.5 h-3.5 text-rose-600" />
-                  <span>Return Action Details:</span>
-                </span>
-                <p className="text-rose-800 leading-relaxed">
-                  Size <strong>{currentItem.size}</strong> will be immediately restored into your boutique inventory (+{currentItem.quantity} pc).
-                </p>
-                <div className="pt-1 flex items-center justify-between font-bold">
-                  <span>Refund Amount to Customer:</span>
-                  <span className="text-rose-700 text-sm font-black">
-                    {formatETB(currentItem.soldPrice * currentItem.quantity)}
-                  </span>
+              {maxReturnableQty <= 0 ? (
+                <div className="p-3 bg-stone-100 rounded-2xl border border-stone-200 text-xs font-bold text-stone-700 text-center">
+                  All {soldQty} unit(s) of {currentItem.productName} ({currentItem.size}) have already been returned.
                 </div>
-              </div>
+              ) : (
+                <>
+                  {/* Return Quantity Stepper */}
+                  {soldQty > 1 && (
+                    <div className="p-2.5 bg-stone-50 rounded-2xl border border-stone-200 flex items-center justify-between">
+                      <div>
+                        <span className="text-xs font-bold text-stone-800 block">
+                          Quantity to Return:
+                        </span>
+                        <span className="text-[10px] text-stone-500">
+                          Sold {soldQty} · Remaining returnable: {maxReturnableQty}
+                        </span>
+                      </div>
+                      <div className="flex items-center space-x-2">
+                        <button
+                          type="button"
+                          onClick={() => setReturnQty((q) => Math.max(1, q - 1))}
+                          className="w-7 h-7 rounded-lg bg-white border border-stone-300 font-black text-stone-800"
+                        >
+                          -
+                        </button>
+                        <span className="text-xs font-black w-5 text-center">
+                          {effectiveReturnQty}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setReturnQty((q) => Math.min(maxReturnableQty, q + 1))
+                          }
+                          className="w-7 h-7 rounded-lg bg-white border border-stone-300 font-black text-stone-800"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
-              {/* Refund Channel */}
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-stone-700">
-                  Refund Paid Via:
-                </label>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {[
-                    { id: PAYMENT_METHODS.CASH, label: 'Cash Birr' },
-                    { id: PAYMENT_METHODS.TELEBIRR, label: 'Telebirr' },
-                    { id: PAYMENT_METHODS.CBE_BIRR, label: 'CBE Birr' }
-                  ].map((m) => (
-                    <button
-                      type="button"
-                      key={m.id}
-                      onClick={() => setRefundMethod(m.id)}
-                      className={`py-2 px-2 rounded-xl text-xs font-bold border transition ${
-                        refundMethod === m.id
-                          ? 'bg-rose-600 text-white border-rose-600 shadow-2xs'
-                          : 'bg-stone-50 text-stone-700 border-stone-200'
-                      }`}
-                    >
-                      {m.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
+                  <div className="p-3 bg-rose-50 rounded-2xl border border-rose-200 text-xs space-y-1.5 text-rose-950">
+                    <span className="font-bold flex items-center space-x-1">
+                      <RotateCcw className="w-3.5 h-3.5 text-rose-600" />
+                      <span>Return Action Details:</span>
+                    </span>
+                    <p className="text-rose-800 leading-relaxed">
+                      Size <strong>{currentItem.size}</strong> will be immediately restored into your boutique inventory (+{effectiveReturnQty} pc).
+                    </p>
+                    <div className="pt-1 flex items-center justify-between font-bold">
+                      <span>Refund Amount to Customer:</span>
+                      <span className="text-rose-700 text-sm font-black">
+                        {formatETB(calculatedRefundTotal)}
+                      </span>
+                    </div>
+                  </div>
 
-              <button
-                type="submit"
-                className="w-full py-3.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs shadow-md shadow-rose-600/30 active-press transition flex items-center justify-center space-x-2 min-h-[48px]"
-              >
-                <CheckCircle className="w-4 h-4" />
-                <span>Confirm Return & Restock ({formatETB(currentItem.soldPrice * currentItem.quantity)})</span>
-              </button>
+                  {/* Refund Channel */}
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-stone-700">
+                      Refund Paid Via:
+                    </label>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {[
+                        { id: PAYMENT_METHODS.CASH, label: 'Cash Birr' },
+                        { id: PAYMENT_METHODS.TELEBIRR, label: 'Telebirr' },
+                        { id: PAYMENT_METHODS.CBE_BIRR, label: 'CBE Birr' }
+                      ].map((m) => (
+                        <button
+                          type="button"
+                          key={m.id}
+                          onClick={() => setRefundMethod(m.id)}
+                          className={`py-2 px-2 rounded-xl text-xs font-bold border transition ${
+                            refundMethod === m.id
+                              ? 'bg-rose-600 text-white border-rose-600 shadow-2xs'
+                              : 'bg-stone-50 text-stone-700 border-stone-200'
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    className="w-full py-3.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs shadow-md shadow-rose-600/30 active-press transition flex items-center justify-center space-x-2 min-h-[48px]"
+                  >
+                    <CheckCircle className="w-4 h-4" />
+                    <span>
+                      Confirm Return &amp; Restock ({formatETB(calculatedRefundTotal)})
+                    </span>
+                  </button>
+                </>
+              )}
             </form>
           )}
 

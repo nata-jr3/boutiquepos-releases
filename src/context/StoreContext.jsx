@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { useTenant, getCleanTrialProducts } from './TenantContext';
 import {
   INITIAL_PRODUCTS,
@@ -9,10 +9,18 @@ import {
 } from '../utils/demoData';
 import { playAddCartSound, playSuccessChime, playWarningSound, playTapSound } from '../utils/sound';
 import { syncEngine } from '../utils/syncEngine';
-import { autoSave, autoLoad } from '../utils/storageEngine';
+import { autoSave, autoLoad, idbAtomicCommit } from '../utils/storageEngine';
 import { recordOfflineActivity, verifySubscriptionAccess } from '../utils/licenseManager';
 import { enqueueOfflineAction, flushOfflineSyncQueue, getPendingSyncCount } from '../utils/syncQueue';
 import { saveBackupFileNative } from '../utils/platformBridge';
+import { logSecurityEvent, AUDIT_EVENT_TYPES } from '../utils/auditLogger';
+import {
+  computeCartTotals,
+  validateAndComputeStockDeduction,
+  applyReturnToProducts,
+  applyExchangeToProducts,
+  computePaymentSettlement
+} from '../utils/posEngine';
 import confetti from 'canvas-confetti';
 
 const StoreContext = createContext(null);
@@ -36,6 +44,8 @@ export function StoreProvider({ children }) {
   const getAdjustmentKey = (p) => `tenant_${p}_adjustments_v1`;
   const getRentKey = (p) => `tenant_${p}_rent_v1`;
   const getModeKey = (p) => `tenant_${p}_store_mode_v1`;
+  const getHeldCartsKey = (p) => `tenant_${p}_held_carts_v1`;
+  const getCustomersKey = (p) => `tenant_${p}_customers_v1`;
 
   // LocalStorage + IndexedDB backed state (Strictly scoped by tenant phone)
   const [products, setProducts] = useState(() => {
@@ -72,6 +82,19 @@ export function StoreProvider({ children }) {
     return autoLoad(getModeKey(tenantPhone), currentTenant?.isDemoDataWiped ? 'realtime' : 'demo');
   });
 
+  const [heldCarts, setHeldCarts] = useState(() => {
+    return autoLoad(getHeldCartsKey(tenantPhone), []);
+  });
+
+  const [customers, setCustomers] = useState(() => {
+    return autoLoad(getCustomersKey(tenantPhone), []);
+  });
+
+  const [selectedCustomerId, setSelectedCustomerId] = useState(null);
+  const [cartDiscount, setCartDiscount] = useState({ type: 'fixed', value: 0, reason: '' });
+  const checkoutLockRef = useRef(false);
+  const recentCheckoutKeysRef = useRef(new Map());
+
   // Re-hydrate state whenever active tenant changes
   useEffect(() => {
     if (!currentTenant) return;
@@ -88,6 +111,10 @@ export function StoreProvider({ children }) {
     setInventoryAdjustments(autoLoad(getAdjustmentKey(tenantPhone), currentTenant.isDemoDataWiped ? [] : INITIAL_ADJUSTMENTS));
     setRentSettings(autoLoad(getRentKey(tenantPhone), DEFAULT_RENT_SETTINGS));
     setStoreMode(autoLoad(getModeKey(tenantPhone), currentTenant.isDemoDataWiped ? 'realtime' : 'demo'));
+    setHeldCarts(autoLoad(getHeldCartsKey(tenantPhone), []));
+    setCustomers(autoLoad(getCustomersKey(tenantPhone), []));
+    setSelectedCustomerId(null);
+    setCartDiscount({ type: 'fixed', value: 0, reason: '' });
     setCart([]);
   }, [tenantPhone, currentTenant?.isDemoDataWiped, currentTenant?.status]);
 
@@ -156,6 +183,16 @@ export function StoreProvider({ children }) {
     if (!tenantPhone) return;
     autoSave(getRentKey(tenantPhone), rentSettings);
   }, [rentSettings, tenantPhone]);
+
+  useEffect(() => {
+    if (!tenantPhone) return;
+    autoSave(getHeldCartsKey(tenantPhone), heldCarts);
+  }, [heldCarts, tenantPhone]);
+
+  useEffect(() => {
+    if (!tenantPhone) return;
+    autoSave(getCustomersKey(tenantPhone), customers);
+  }, [customers, tenantPhone]);
 
   // Check recurring shop rent auto-logging
   useEffect(() => {
@@ -299,7 +336,9 @@ export function StoreProvider({ children }) {
         sourceType: product.sourceType,
         batchTag: product.batchTag,
         supplierName: product.supplierName,
-        maxStock: availableStock
+        maxStock: availableStock,
+        discountType: 'fixed',
+        discountValue: 0
       };
       setCart(prev => [...prev, newItem]);
     }
@@ -342,6 +381,146 @@ export function StoreProvider({ children }) {
     );
   };
 
+  const updateCartItemDiscount = (cartKey, discountType = 'fixed', discountValue = 0) => {
+    const cleanVal = Math.max(0, Number(discountValue) || 0);
+    const cleanType = discountType === 'percent' ? 'percent' : 'fixed';
+    setCart(prev =>
+      prev.map(item =>
+        item.id === cartKey
+          ? { ...item, discountType: cleanType, discountValue: cleanVal }
+          : item
+      )
+    );
+  };
+
+  const saveCustomer = (customerData) => {
+    const name = (customerData?.name || '').trim();
+    const phone = (customerData?.phone || '').trim();
+    if (!name && !phone) return null;
+
+    const existing = customers.find(
+      (c) =>
+        (phone && phone !== 'N/A' && c.phone === phone) ||
+        (!phone && name && c.name.toLowerCase() === name.toLowerCase())
+    );
+
+    if (existing) {
+      const updatedCustomer = {
+        ...existing,
+        name: name || existing.name,
+        phone: phone || existing.phone,
+        notes: customerData?.notes !== undefined ? customerData.notes : existing.notes,
+        updatedAt: new Date().toISOString()
+      };
+      setCustomers(prev => prev.map(c => (c.id === existing.id ? updatedCustomer : c)));
+      setSelectedCustomerId(existing.id);
+      return updatedCustomer;
+    }
+
+    const newCustomer = {
+      id: `cust_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      name: name || phone,
+      phone: phone || 'N/A',
+      notes: (customerData?.notes || '').trim(),
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+    setCustomers(prev => [newCustomer, ...prev]);
+    setSelectedCustomerId(newCustomer.id);
+    return newCustomer;
+  };
+
+  const selectedCustomer = customers.find(c => c.id === selectedCustomerId) || null;
+
+  const getCustomerHistory = (customer) => {
+    if (!customer) return [];
+    const targetPhone = (customer.phone || '').trim();
+    const targetName = (customer.name || '').trim().toLowerCase();
+    return transactions.filter((tx) => {
+      if (customer.id && tx.customerId === customer.id) return true;
+      if (targetPhone && targetPhone !== 'N/A' && tx.customerPhone === targetPhone) return true;
+      if (targetName && tx.customerName && tx.customerName.trim().toLowerCase() === targetName) return true;
+      return false;
+    });
+  };
+
+  const holdCurrentCart = (label = '') => {
+    if (cart.length === 0) {
+      playWarningSound();
+      showToast('Cart is empty — add items before holding an order.', 'warning');
+      return null;
+    }
+    const totals = computeCartTotals({
+      items: cart,
+      cartDiscountType: cartDiscount.type,
+      cartDiscountValue: cartDiscount.value,
+      taxEnabled: Boolean(currentTenant?.enableVatTax)
+    });
+    const heldEntry = {
+      id: `hold_${Date.now()}`,
+      label:
+        label.trim() ||
+        selectedCustomer?.name ||
+        `Hold #${heldCarts.length + 1}`,
+      customerId: selectedCustomerId,
+      customerName: selectedCustomer?.name || null,
+      cartDiscount: { ...cartDiscount },
+      items: cart.map(i => ({ ...i })),
+      itemCount: totals.itemCount,
+      totalEstimate: totals.totalRevenue,
+      createdAt: new Date().toISOString()
+    };
+    setHeldCarts(prev => [heldEntry, ...prev]);
+    setCart([]);
+    setCartDiscount({ type: 'fixed', value: 0, reason: '' });
+    setSelectedCustomerId(null);
+    playTapSound();
+    showToast(`Order parked as "${heldEntry.label}".`, 'info');
+    return heldEntry;
+  };
+
+  const resumeHeldCart = (holdId) => {
+    const target = heldCarts.find(h => h.id === holdId);
+    if (!target) return false;
+
+    // Auto-park current active cart if non-empty so work is never lost
+    if (cart.length > 0) {
+      const activeTotals = computeCartTotals({
+        items: cart,
+        cartDiscountType: cartDiscount.type,
+        cartDiscountValue: cartDiscount.value,
+        taxEnabled: Boolean(currentTenant?.enableVatTax)
+      });
+      const autoParked = {
+        id: `hold_${Date.now()}_auto`,
+        label: selectedCustomer?.name || `Parked #${heldCarts.length + 1}`,
+        customerId: selectedCustomerId,
+        customerName: selectedCustomer?.name || null,
+        cartDiscount: { ...cartDiscount },
+        items: cart.map(i => ({ ...i })),
+        itemCount: activeTotals.itemCount,
+        totalEstimate: activeTotals.totalRevenue,
+        createdAt: new Date().toISOString()
+      };
+      setHeldCarts(prev => [autoParked, ...prev.filter(h => h.id !== holdId)]);
+    } else {
+      setHeldCarts(prev => prev.filter(h => h.id !== holdId));
+    }
+
+    setCart(target.items || []);
+    setCartDiscount(target.cartDiscount || { type: 'fixed', value: 0, reason: '' });
+    setSelectedCustomerId(target.customerId || null);
+    playSuccessChime();
+    showToast(`Resumed "${target.label}" (${target.itemCount} items).`, 'success');
+    return true;
+  };
+
+  const deleteHeldCart = (holdId) => {
+    playTapSound();
+    setHeldCarts(prev => prev.filter(h => h.id !== holdId));
+    showToast('Parked order discarded.', 'info');
+  };
+
   const [pendingSyncCount, setPendingSyncCount] = useState(() => {
     return getPendingSyncCount(tenantPhone);
   });
@@ -349,10 +528,11 @@ export function StoreProvider({ children }) {
   // Silent sync flush on internet reconnection
   useEffect(() => {
     const handleOnline = () => {
-      flushOfflineSyncQueue(tenantPhone, (syncedCount) => {
+      flushOfflineSyncQueue(tenantPhone, (result) => {
+        const syncedCount = typeof result === 'object' ? (result?.syncedCount || 0) : (Number(result) || 0);
         setPendingSyncCount(0);
         if (syncedCount > 0) {
-          showToast(`✓ Cloud Synced: ${syncedCount} offline ${syncedCount === 1 ? 'sale' : 'sales'} uploaded silently.`, 'success');
+          showToast(`✓ Cloud Synced: ${syncedCount} offline ${syncedCount === 1 ? 'action' : 'actions'} processed silently.`, 'success');
         }
       });
     };
@@ -363,6 +543,8 @@ export function StoreProvider({ children }) {
 
   const clearCart = () => {
     setCart([]);
+    setCartDiscount({ type: 'fixed', value: 0, reason: '' });
+    setSelectedCustomerId(null);
   };
 
   const checkout = (paymentMethod, customerDetails = {}) => {
@@ -371,179 +553,195 @@ export function StoreProvider({ children }) {
       return false;
     }
 
-    // 1. Clock-Tampering & Anti-Tamper Safeguard
-    const tamperRes = recordOfflineActivity(tenantPhone);
-    if (!tamperRes.success && tamperRes.reason === 'CLOCK_TAMPERED') {
-      playWarningSound();
-      showToast('Device time mismatch detected. Connect to the internet to verify subscription.', 'error');
+    // Duplicate-transaction & double-tap guard
+    if (checkoutLockRef.current) {
       return false;
     }
-
-    // 2. Subscription Access Rules (Online-Mandatory vs Offline-Permitted)
-    const isOnlineNow = typeof navigator !== 'undefined' ? navigator.onLine : true;
-    const access = verifySubscriptionAccess(currentTenant, isOnlineNow);
-    if (!access.canOperate) {
-      playWarningSound();
-      showToast(access.message || 'Subscription Expired or Offline Locked.', 'error');
-      return false;
-    }
-
-    if (cart.length === 0) {
-      playWarningSound();
-      showToast('Cart is empty', 'warning');
-      return false;
-    }
-
-    for (const item of cart) {
-      const prod = products.find(p => p.id === item.productId);
-      const stock = prod?.sizes?.[item.size] || 0;
-      if (item.quantity > stock) {
-        playWarningSound();
-        showToast(
-          `Cannot complete: Size ${item.size} of "${item.name}" only has ${stock} left.`,
-          'error'
-        );
+    const dedupeKey = customerDetails.idempotencyKey;
+    if (dedupeKey) {
+      const prevTs = recentCheckoutKeysRef.current.get(dedupeKey);
+      if (prevTs && Date.now() - prevTs < 5000) {
         return false;
       }
     }
 
-    const subtotal = cart.reduce((acc, item) => acc + item.unitPrice * item.quantity, 0);
-    const totalCost = cart.reduce((acc, item) => acc + item.costPrice * item.quantity, 0);
-    const taxRate = currentTenant?.enableVatTax ? 0.15 : 0;
-    const taxAmount = Math.round(subtotal * taxRate * 100) / 100;
-    const totalRevenue = Math.round((subtotal + taxAmount) * 100) / 100;
-    const totalProfit = subtotal - totalCost;
+    checkoutLockRef.current = true;
+    try {
+      // 1. Clock-Tampering & Anti-Tamper Safeguard
+      const tamperRes = recordOfflineActivity(tenantPhone);
+      if (!tamperRes.success && tamperRes.reason === 'CLOCK_TAMPERED') {
+        playWarningSound();
+        showToast('Device time mismatch detected. Connect to the internet to verify subscription.', 'error');
+        return false;
+      }
 
-    let paidAmount = totalRevenue;
-    let debtAmount = 0;
-    let isPaid = true;
-    let repayments = [];
-    const downpaymentMethod = customerDetails.downpaymentMethod || 'cash';
+      // 2. Subscription Access Rules (Online-Mandatory vs Offline-Permitted)
+      const isOnlineNow = typeof navigator !== 'undefined' ? navigator.onLine : true;
+      const access = verifySubscriptionAccess(currentTenant, isOnlineNow);
+      if (!access.canOperate) {
+        playWarningSound();
+        showToast(access.message || 'Subscription Expired or Offline Locked.', 'error');
+        return false;
+      }
 
-    if (paymentMethod === 'credit') {
-      const paidNow = Math.min(totalRevenue, Math.max(0, Number(customerDetails.paidNow) || 0));
-      paidAmount = paidNow;
-      debtAmount = totalRevenue - paidNow;
-      isPaid = debtAmount === 0;
+      if (cart.length === 0) {
+        playWarningSound();
+        showToast('Cart is empty', 'warning');
+        return false;
+      }
 
-      if (paidNow > 0) {
-        repayments.push({
-          id: `rep_${Date.now()}`,
-          amount: paidNow,
-          method: downpaymentMethod,
-          timestamp: new Date().toISOString(),
-          note: 'Downpayment at checkout'
+      const allowNegativeStock = Boolean(customerDetails.allowNegativeStockOverride);
+      const nowDate = new Date();
+      const nowIso = nowDate.toISOString();
+
+      // 3. Validate Stock Integrity (Never negative stock unless explicitly authorized)
+      const stockResult = validateAndComputeStockDeduction(products, cart, {
+        allowNegativeStock,
+        soldAtIso: nowIso
+      });
+      if (!stockResult.ok) {
+        playWarningSound();
+        showToast(stockResult.error, 'error');
+        return false;
+      }
+
+      if (stockResult.overridesUsed?.length > 0) {
+        logSecurityEvent({
+          event_type: AUDIT_EVENT_TYPES.NEGATIVE_STOCK_OVERRIDE,
+          details: { overrides: stockResult.overridesUsed, authorizedByOwner: true },
+          items: cart,
+          tenant_phone: currentTenant?.phone,
+          shop_name: currentTenant?.shopName,
+          cashier_name: isOwnerMode ? 'Master Owner' : (currentTenant?.cashierName || 'Staff'),
+          device_fingerprint: currentTenant?.deviceFingerprint
         });
       }
-    }
 
-    const parsedReceived = Number(customerDetails.amountReceived);
-    const amountReceived =
-      paymentMethod === 'credit'
-        ? paidAmount
-        : Number.isFinite(parsedReceived) && parsedReceived >= totalRevenue
-        ? parsedReceived
-        : totalRevenue;
-    const changeAmount =
-      paymentMethod === 'credit'
-        ? 0
-        : Math.max(0, Math.round((amountReceived - totalRevenue) * 100) / 100);
+      // 4. Compute Totals (Line Discounts, Cart Discount, Optional 15% VAT, Profit)
+      const totals = computeCartTotals({
+        items: cart,
+        cartDiscountType: customerDetails.cartDiscountType ?? cartDiscount.type,
+        cartDiscountValue: customerDetails.cartDiscountValue ?? cartDiscount.value,
+        taxEnabled: Boolean(currentTenant?.enableVatTax)
+      });
 
-    const nowDate = new Date();
-    const ymd = `${nowDate.getFullYear()}${String(nowDate.getMonth() + 1).padStart(2, '0')}${String(nowDate.getDate()).padStart(2, '0')}`;
-    const todayPrefix = `#POS-${ymd}-`;
-    const todaySeq =
-      transactions.filter((t) => String(t.receiptNumber || '').startsWith(todayPrefix)).length + 1;
-    const receiptNum = `${todayPrefix}${String(todaySeq).padStart(3, '0')}`;
+      // 5. Payment Settlement (Cash / Telebirr / CBE Birr / Credit / Split)
+      const settlement = computePaymentSettlement({
+        totalRevenue: totals.totalRevenue,
+        paymentMethod,
+        customerDetails,
+        nowIso
+      });
 
-    const activeCashierName = isOwnerMode
-      ? currentTenant?.ownerName || 'Owner'
-      : currentTenant?.cashierName || 'Cashier';
+      // Upsert or attach customer profile if selected or provided
+      const activeCust =
+        selectedCustomer ||
+        ((customerDetails.name || (customerDetails.phone && customerDetails.phone !== 'N/A'))
+          ? saveCustomer({ name: customerDetails.name, phone: customerDetails.phone })
+          : null);
 
-    const newTransaction = {
-      id: `tx_${Date.now()}`,
-      receiptNumber: receiptNum,
-      timestamp: nowDate.toISOString(),
-      storeName: currentTenant?.shopName || 'Boutique Store',
-      storeLocation: currentTenant?.storeLocation || 'Addis Ababa, Ethiopia',
-      storePhone: currentTenant?.phone || '',
-      cashierName: activeCashierName,
-      paymentMethod,
-      customerName: customerDetails.name || null,
-      customerPhone: customerDetails.phone || null,
-      items: cart.map(item => ({
-        productId: item.productId,
-        productName: item.name,
-        name: item.name,
-        size: item.size,
-        quantity: item.quantity,
-        costPrice: item.costPrice,
-        originalSellPrice: item.originalSellPrice,
-        soldPrice: item.unitPrice,
-        price: item.unitPrice,
-        sourceType: item.sourceType || 'merkato',
-        image: item.image
-      })),
-      subtotal,
-      taxRate,
-      taxAmount,
-      totalRevenue,
-      totalCost,
-      totalProfit,
-      amountReceived,
-      changeAmount,
-      paidAmount,
-      debtAmount,
-      downpaymentMethod: paidAmount > 0 && paymentMethod === 'credit' ? downpaymentMethod : null,
-      isPaid,
-      repayments,
-      exchanges: [],
-      returns: []
-    };
+      const ymd = `${nowDate.getFullYear()}${String(nowDate.getMonth() + 1).padStart(2, '0')}${String(nowDate.getDate()).padStart(2, '0')}`;
+      const todayPrefix = `#POS-${ymd}-`;
+      const todaySeq =
+        transactions.filter((t) => String(t.receiptNumber || '').startsWith(todayPrefix)).length + 1;
+      const receiptNum = `${todayPrefix}${String(todaySeq).padStart(3, '0')}`;
 
-    const nowIso = new Date().toISOString();
-    setProducts(prevProducts => {
-      return prevProducts.map(prod => {
-        const cartItemsForProd = cart.filter(c => c.productId === prod.id);
-        if (cartItemsForProd.length === 0) return prod;
+      const activeCashierName = isOwnerMode
+        ? currentTenant?.ownerName || 'Owner'
+        : currentTenant?.cashierName || 'Cashier';
 
-        const updatedSizes = { ...prod.sizes };
-        cartItemsForProd.forEach(cartItem => {
-          const current = updatedSizes[cartItem.size] || 0;
-          updatedSizes[cartItem.size] = Math.max(0, current - cartItem.quantity);
+      const newTransaction = {
+        id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        idempotencyKey: dedupeKey || null,
+        receiptNumber: receiptNum,
+        timestamp: nowIso,
+        storeName: currentTenant?.shopName || 'Boutique Store',
+        storeLocation: currentTenant?.storeLocation || 'Addis Ababa, Ethiopia',
+        storePhone: currentTenant?.phone || '',
+        cashierName: activeCashierName,
+        paymentMethod: settlement.paymentMethod,
+        splitTenders: settlement.splitTenders,
+        customerId: activeCust?.id || customerDetails.customerId || null,
+        customerName: activeCust?.name || customerDetails.name || null,
+        customerPhone: activeCust?.phone || customerDetails.phone || null,
+        items: totals.lineBreakdown.map((item) => ({
+          productId: item.productId,
+          productName: item.name,
+          name: item.name,
+          size: item.size,
+          quantity: item.quantity,
+          costPrice: item.costPrice,
+          originalSellPrice: item.originalSellPrice,
+          soldPrice: item.unitPrice,
+          price: item.unitPrice,
+          discountType: item.discountType || 'fixed',
+          discountValue: Number(item.discountValue) || 0,
+          lineDiscountAmount: item.lineDiscountAmount || 0,
+          lineNet: item.lineNet,
+          sourceType: item.sourceType || 'merkato',
+          image: item.image
+        })),
+        rawSubtotal: totals.rawSubtotal,
+        lineDiscountsTotal: totals.lineDiscountsTotal,
+        cartDiscountAmount: totals.cartDiscountAmount,
+        discountTotal: totals.totalDiscounts,
+        subtotal: totals.subtotal,
+        taxRate: totals.taxRate,
+        taxAmount: totals.taxAmount,
+        totalRevenue: totals.totalRevenue,
+        totalCost: totals.totalCost,
+        totalProfit: totals.totalProfit,
+        amountReceived: settlement.amountReceived,
+        changeAmount: settlement.changeAmount,
+        paidAmount: settlement.paidAmount,
+        debtAmount: settlement.debtAmount,
+        downpaymentMethod: settlement.downpaymentMethod,
+        isPaid: settlement.isPaid,
+        repayments: settlement.repayments,
+        exchanges: [],
+        returns: []
+      };
+
+      const nextTransactions = [newTransaction, ...transactions];
+
+      // 6. Atomic Dual-Store Persistence (Stock + Transaction committed together)
+      idbAtomicCommit([
+        { key: getProductKey(tenantPhone), value: stockResult.updatedProducts },
+        { key: getTransactionKey(tenantPhone), value: nextTransactions }
+      ]);
+
+      setProducts(stockResult.updatedProducts);
+      setTransactions(nextTransactions);
+
+      if (dedupeKey) {
+        recentCheckoutKeysRef.current.set(dedupeKey, Date.now());
+      }
+
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        enqueueOfflineAction(tenantPhone, 'NEW_SALE', newTransaction);
+        setPendingSyncCount(getPendingSyncCount(tenantPhone));
+      }
+
+      setCart([]);
+      setCartDiscount({ type: 'fixed', value: 0, reason: '' });
+      setSelectedCustomerId(null);
+      setIsCartOpen(false);
+
+      playSuccessChime();
+      try {
+        confetti({
+          particleCount: 50,
+          spread: 60,
+          origin: { y: 0.8 },
+          colors: ['#C06B58', '#0072CE', '#6F2C91', '#15803D', '#FBBF24']
         });
+      } catch {}
 
-        return {
-          ...prod,
-          sizes: updatedSizes,
-          lastSoldAt: nowIso
-        };
-      });
-    });
-
-    setTransactions(prev => [newTransaction, ...prev]);
-
-    // 3. Silent Data Synchronization Queueing if Offline
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      enqueueOfflineAction(tenantPhone, 'NEW_SALE', newTransaction);
-      setPendingSyncCount(getPendingSyncCount(tenantPhone));
+      setReceiptModal(newTransaction);
+      return true;
+    } finally {
+      checkoutLockRef.current = false;
     }
-
-    setCart([]);
-    setIsCartOpen(false);
-
-    playSuccessChime();
-    try {
-      confetti({
-        particleCount: 50,
-        spread: 60,
-        origin: { y: 0.8 },
-        colors: ['#C06B58', '#0072CE', '#6F2C91', '#15803D', '#FBBF24']
-      });
-    } catch {}
-
-    setReceiptModal(newTransaction);
-    return true;
   };
 
   const recordRepayment = (transactionId, amount, method, note = '') => {
@@ -596,123 +794,151 @@ export function StoreProvider({ children }) {
 
   const processReturn = (transactionId, returnItem, refundMethod = 'cash') => {
     const tx = transactions.find(t => t.id === transactionId);
-    if (!tx) return;
+    if (!tx || tx.isVoided) return false;
 
     const { productId, size, quantity, soldPrice, costPrice, productName } = returnItem;
-    const refundTotal = soldPrice * quantity;
-    const costTotal = costPrice * quantity;
+    const reqQty = Math.max(1, Number(quantity) || 1);
 
-    setProducts(prev =>
-      prev.map(prod => {
-        if (prod.id !== productId) return prod;
-        const current = prod.sizes?.[size] || 0;
-        return {
-          ...prod,
-          sizes: {
-            ...prod.sizes,
-            [size]: current + quantity
-          }
-        };
-      })
+    const txLine = (tx.items || []).find(
+      (i) => i.productId === productId && i.size === size
     );
+    const soldQty = Number(txLine?.quantity) || reqQty;
+    const alreadyReturned = (tx.returns || [])
+      .filter((r) => (r.productId ? r.productId === productId : r.productName === productName) && r.size === size)
+      .reduce((acc, r) => acc + (Number(r.quantity) || 0), 0);
+    const maxReturnable = Math.max(0, soldQty - alreadyReturned);
+
+    if (reqQty > maxReturnable) {
+      playWarningSound();
+      showToast(
+        maxReturnable <= 0
+          ? `All ${soldQty} units of ${productName} (${size}) have already been returned.`
+          : `Only ${maxReturnable} unit(s) remaining to return for ${productName} (${size}).`,
+        'warning'
+      );
+      return false;
+    }
+
+    const effectiveUnitNet =
+      txLine && txLine.lineNet !== undefined && soldQty > 0
+        ? Number(txLine.lineNet) / soldQty
+        : Number(soldPrice) || 0;
+    const refundTotal = Math.round(effectiveUnitNet * reqQty * 100) / 100;
+    const costTotal = (Number(costPrice) || 0) * reqQty;
+
+    const updatedProducts = applyReturnToProducts(products, {
+      productId,
+      size,
+      quantity: reqQty
+    });
 
     const returnRecord = {
       id: `ret_${Date.now()}`,
+      productId,
       productName,
       size,
-      quantity,
+      quantity: reqQty,
       refundAmount: refundTotal,
       refundMethod,
       timestamp: new Date().toISOString()
     };
 
+    const nextTransactions = transactions.map((t) => {
+      if (t.id !== transactionId) return t;
+      return {
+        ...t,
+        totalRevenue: Math.max(0, Math.round((t.totalRevenue - refundTotal) * 100) / 100),
+        totalProfit: Math.round((t.totalProfit - (refundTotal - costTotal)) * 100) / 100,
+        returns: [...(t.returns || []), returnRecord]
+      };
+    });
+
+    idbAtomicCommit([
+      { key: getProductKey(tenantPhone), value: updatedProducts },
+      { key: getTransactionKey(tenantPhone), value: nextTransactions }
+    ]);
+
+    setProducts(updatedProducts);
+    setTransactions(nextTransactions);
+
     recordOfflineActivity(tenantPhone);
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      enqueueOfflineAction(tenantPhone, 'REPAYMENT', repaymentEntry);
+      enqueueOfflineAction(tenantPhone, 'RETURN_SALE', {
+        transactionId,
+        receiptNumber: tx.receiptNumber,
+        ...returnRecord
+      });
       setPendingSyncCount(getPendingSyncCount(tenantPhone));
     }
-
-    setTransactions(prev =>
-      prev.map(t => {
-        if (t.id !== transactionId) return t;
-        return {
-          ...t,
-          totalRevenue: Math.max(0, t.totalRevenue - refundTotal),
-          totalProfit: t.totalProfit - (refundTotal - costTotal),
-          returns: [...(t.returns || []), returnRecord]
-        };
-      })
-    );
 
     playSuccessChime();
     showToast(
-      `Returned ${quantity}x ${size} ${productName}. Stock re-incremented & ${refundTotal} ETB refunded.`,
+      `Returned ${reqQty}x ${size} ${productName}. Stock re-incremented & ${refundTotal} ETB refunded.`,
       'info'
     );
+    return true;
   };
 
   const processExchange = (transactionId, exchangeData) => {
+    const tx = transactions.find(t => t.id === transactionId);
+    if (!tx || tx.isVoided) return false;
+
     const { productId, productName, oldSize, newSize, quantity } = exchangeData;
-    const prod = products.find(p => p.id === productId);
+    const reqQty = Math.max(1, Number(quantity) || 1);
 
-    if (!prod) {
-      showToast('Product not found', 'error');
-      return false;
-    }
-
-    const availableNewStock = prod.sizes?.[newSize] || 0;
-    if (availableNewStock < quantity) {
+    const exchangeRes = applyExchangeToProducts(products, {
+      productId,
+      oldSize,
+      newSize,
+      quantity: reqQty
+    });
+    if (!exchangeRes.ok) {
       playWarningSound();
-      showToast(`Cannot exchange: Target Size ${newSize} only has ${availableNewStock} in stock.`, 'warning');
+      showToast(exchangeRes.error, 'warning');
       return false;
     }
-
-    setProducts(prev =>
-      prev.map(p => {
-        if (p.id !== productId) return p;
-        const oldStock = p.sizes?.[oldSize] || 0;
-        const newStock = p.sizes?.[newSize] || 0;
-        return {
-          ...p,
-          sizes: {
-            ...p.sizes,
-            [oldSize]: oldStock + quantity,
-            [newSize]: Math.max(0, newStock - quantity)
-          }
-        };
-      })
-    );
 
     const exchangeEntry = {
       id: `ex_${Date.now()}`,
+      productId,
       productName,
       oldSize,
       newSize,
-      quantity,
+      quantity: reqQty,
       timestamp: new Date().toISOString()
     };
 
+    const nextTransactions = transactions.map((t) => {
+      if (t.id !== transactionId) return t;
+      return {
+        ...t,
+        exchanges: [...(t.exchanges || []), exchangeEntry],
+        items: t.items.map((item) => {
+          if (item.productId === productId && item.size === oldSize) {
+            return { ...item, size: newSize };
+          }
+          return item;
+        })
+      };
+    });
+
+    idbAtomicCommit([
+      { key: getProductKey(tenantPhone), value: exchangeRes.updatedProducts },
+      { key: getTransactionKey(tenantPhone), value: nextTransactions }
+    ]);
+
+    setProducts(exchangeRes.updatedProducts);
+    setTransactions(nextTransactions);
+
     recordOfflineActivity(tenantPhone);
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      enqueueOfflineAction(tenantPhone, 'REPAYMENT', repaymentEntry);
+      enqueueOfflineAction(tenantPhone, 'EXCHANGE_SALE', {
+        transactionId,
+        receiptNumber: tx.receiptNumber,
+        ...exchangeEntry
+      });
       setPendingSyncCount(getPendingSyncCount(tenantPhone));
     }
-
-    setTransactions(prev =>
-      prev.map(t => {
-        if (t.id !== transactionId) return t;
-        return {
-          ...t,
-          exchanges: [...(t.exchanges || []), exchangeEntry],
-          items: t.items.map(item => {
-            if (item.productId === productId && item.size === oldSize) {
-              return { ...item, size: newSize };
-            }
-            return item;
-          })
-        };
-      })
-    );
 
     playSuccessChime();
     showToast(`Exchanged Size ${oldSize} for Size ${newSize}! Stock rebalanced.`, 'success');
@@ -970,35 +1196,51 @@ export function StoreProvider({ children }) {
 
     playWarningSound();
 
-    setProducts(prevProducts => {
-      return prevProducts.map(prod => {
-        const txItemsForProd = tx.items.filter(item => item.productId === prod.id);
-        if (txItemsForProd.length === 0) return prod;
+    const updatedProducts = products.map((prod) => {
+      const txItemsForProd = (tx.items || []).filter(item => item.productId === prod.id);
+      if (txItemsForProd.length === 0) return prod;
 
-        const updatedSizes = { ...prod.sizes };
-        txItemsForProd.forEach(item => {
-          const current = updatedSizes[item.size] || 0;
-          updatedSizes[item.size] = current + item.quantity;
-        });
-
-        return {
-          ...prod,
-          sizes: updatedSizes
-        };
+      const updatedSizes = { ...(prod.sizes || {}) };
+      txItemsForProd.forEach((item) => {
+        const returnedForLine = (tx.returns || [])
+          .filter((r) => (r.productId ? r.productId === prod.id : r.productName === item.productName) && r.size === item.size)
+          .reduce((acc, r) => acc + (Number(r.quantity) || 0), 0);
+        const qtyToRestore = Math.max(0, (Number(item.quantity) || 0) - returnedForLine);
+        const current = Number(updatedSizes[item.size]) || 0;
+        updatedSizes[item.size] = current + qtyToRestore;
       });
+
+      return {
+        ...prod,
+        sizes: updatedSizes
+      };
     });
+
+    const nextTransactions = transactions.map((t) =>
+      t.id === transactionId
+        ? { ...t, isVoided: true, voidedAt: new Date().toISOString() }
+        : t
+    );
+
+    idbAtomicCommit([
+      { key: getProductKey(tenantPhone), value: updatedProducts },
+      { key: getTransactionKey(tenantPhone), value: nextTransactions }
+    ]);
+
+    setProducts(updatedProducts);
+    setTransactions(nextTransactions);
 
     recordOfflineActivity(tenantPhone);
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      enqueueOfflineAction(tenantPhone, 'REPAYMENT', repaymentEntry);
+      enqueueOfflineAction(tenantPhone, 'VOID_SALE', {
+        transactionId,
+        receiptNumber: tx.receiptNumber,
+        timestamp: new Date().toISOString()
+      });
       setPendingSyncCount(getPendingSyncCount(tenantPhone));
     }
 
-    setTransactions(prev =>
-      prev.map(t => (t.id === transactionId ? { ...t, isVoided: true } : t))
-    );
-
-    showToast(`Sale #${tx.receiptNumber} voided and stock restored!`, 'info');
+    showToast(`Sale ${tx.receiptNumber} voided and remaining stock restored!`, 'info');
   };
 
   const closeAllModals = () => {
@@ -1020,10 +1262,21 @@ export function StoreProvider({ children }) {
     }
   };
 
-  const cartItemCount = cart.reduce((acc, item) => acc + item.quantity, 0);
-  const cartTotalRevenue = cart.reduce((acc, item) => acc + item.unitPrice * item.quantity, 0);
-  const cartTotalCost = cart.reduce((acc, item) => acc + item.costPrice * item.quantity, 0);
-  const cartTotalProfit = cartTotalRevenue - cartTotalCost;
+  const cartTotals = computeCartTotals({
+    items: cart,
+    cartDiscountType: cartDiscount.type,
+    cartDiscountValue: cartDiscount.value,
+    taxEnabled: Boolean(currentTenant?.enableVatTax)
+  });
+
+  const cartItemCount = cartTotals.itemCount;
+  const cartRawSubtotal = cartTotals.rawSubtotal;
+  const cartDiscountAmount = cartTotals.totalDiscounts;
+  const cartTotalRevenue = cartTotals.subtotal;
+  const cartTaxAmount = cartTotals.taxAmount;
+  const cartGrandTotal = cartTotals.totalRevenue;
+  const cartTotalCost = cartTotals.totalCost;
+  const cartTotalProfit = cartTotals.totalProfit;
 
   return (
     <StoreContext.Provider
@@ -1042,10 +1295,28 @@ export function StoreProvider({ children }) {
         setSettingsModalOpen,
         closeAllModals,
         cart,
+        cartTotals,
         cartItemCount,
+        cartRawSubtotal,
+        cartDiscountAmount,
         cartTotalRevenue,
+        cartTaxAmount,
+        cartGrandTotal,
         cartTotalCost,
         cartTotalProfit,
+        cartDiscount,
+        setCartDiscount,
+        updateCartItemDiscount,
+        heldCarts,
+        holdCurrentCart,
+        resumeHeldCart,
+        deleteHeldCart,
+        customers,
+        selectedCustomerId,
+        setSelectedCustomerId,
+        selectedCustomer,
+        saveCustomer,
+        getCustomerHistory,
         isCartOpen,
         setIsCartOpen,
         enlargedImage,

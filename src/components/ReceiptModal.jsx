@@ -82,8 +82,9 @@ export default function ReceiptModal() {
     badgeClass: 'bg-stone-100 text-stone-800 border-stone-200'
   };
 
-  const isPartialCredit =
-    receiptModal.paymentMethod === 'credit' && Number(receiptModal.debtAmount) > 0;
+  const isPartialCredit = Number(receiptModal.debtAmount) > 0;
+  const splitTenders = Array.isArray(receiptModal.splitTenders) ? receiptModal.splitTenders : [];
+  const discountTotal = Number(receiptModal.discountTotal || 0);
 
   const itemsList = Array.isArray(receiptModal.items) ? receiptModal.items : [];
   const computedSubtotal =
@@ -136,11 +137,14 @@ export default function ReceiptModal() {
     storeLocation,
     storePhone,
     cashierName,
+    customerName: receiptModal.customerName || '',
     receiptNumber: receiptModal.receiptNumber,
     timestamp: receiptModal.timestamp,
     paymentMethod: receiptModal.paymentMethod,
+    splitTenders,
     items: receiptModal.items,
     subtotal: computedSubtotal,
+    discountTotal,
     taxAmount,
     totalAmount,
     amountReceived,
@@ -249,11 +253,14 @@ export default function ReceiptModal() {
         receiptNumber: cleanReceiptNumber,
         dateTimeText: `${formattedReceiptDate} ${formattedReceiptTime}`,
         cashierName,
+        customerName: receiptModal.customerName || '',
         items: itemsList,
+        discountTotal,
         subtotal: computedSubtotal,
         taxAmount,
         totalAmount,
         paymentMethodLabel: paymentChannelLabel,
+        splitTenders,
         amountReceived,
         changeAmount,
         paidAmount: receiptModal.paidAmount,
@@ -422,7 +429,11 @@ export default function ReceiptModal() {
                   {itemsList.map((item, idx) => {
                     const qty = Number(item.quantity) || 1;
                     const unitPrice = Number(item.soldPrice ?? item.price ?? item.unitPrice ?? 0);
-                    const lineTotal = unitPrice * qty;
+                    const lineDisc = Number(item.lineDiscountAmount || 0);
+                    const lineTotal =
+                      item.lineNet !== undefined
+                        ? Number(item.lineNet)
+                        : Math.max(0, unitPrice * qty - lineDisc);
                     const itemName = item.name || item.productName || 'Item';
                     return (
                       <tr key={`${item.productId || idx}-${item.size || idx}`} className="align-top">
@@ -430,7 +441,10 @@ export default function ReceiptModal() {
                         <td className="py-1.5 pr-1.5">
                           <div className="font-bold text-stone-950 leading-tight">{itemName}</div>
                           {item.size && (
-                            <div className="text-[9px] text-stone-500">Size: {item.size}</div>
+                            <div className="text-[9px] text-stone-500">
+                              Size: {item.size}
+                              {lineDisc > 0 ? ` · -${lineDisc.toLocaleString()} disc` : ''}
+                            </div>
                           )}
                         </td>
                         <td className="py-1.5 text-right text-stone-700 whitespace-nowrap pr-1.5">
@@ -447,8 +461,15 @@ export default function ReceiptModal() {
 
               <div className="border-t border-dashed border-stone-400 my-2.5" />
 
-              {/* Subtotal, Optional Tax (15%) & Bold Total */}
+              {/* Subtotal, Discounts, Optional Tax (15%) & Bold Total */}
               <div className="space-y-1 text-[11px] text-stone-800">
+                {discountTotal > 0 && (
+                  <div className="flex justify-between items-center text-stone-700">
+                    <span className="font-semibold">Discounts:</span>
+                    <span className="font-bold">-{formatReceiptMoney(discountTotal)}</span>
+                  </div>
+                )}
+
                 <div className="flex justify-between items-center">
                   <span className="font-semibold">Subtotal:</span>
                   <span className="font-bold text-stone-950">
@@ -475,23 +496,38 @@ export default function ReceiptModal() {
 
               <div className="border-t border-dashed border-stone-400 my-2.5" />
 
-              {/* Payment Method, Amount Received & Change */}
+              {/* Payment Method, Split Tenders, Amount Received & Change */}
               <div className="space-y-1 text-[11px] text-stone-800">
+                {receiptModal.customerName && (
+                  <div className="flex justify-between gap-2">
+                    <span className="font-semibold">Customer:</span>
+                    <span className="font-bold text-stone-950 text-right">
+                      {receiptModal.customerName}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between gap-2">
                   <span className="font-semibold">Payment Method:</span>
                   <span className="font-bold text-stone-950 text-right">
                     {paymentChannelLabel}
                   </span>
                 </div>
+                {receiptModal.paymentMethod === 'split' &&
+                  splitTenders.map((t, i) => (
+                    <div key={i} className="flex justify-between gap-2 pl-2 text-[10px] text-stone-700">
+                      <span>• {formatPaymentChannel(t.method)}:</span>
+                      <span className="font-bold">{formatReceiptMoney(t.amount)}</span>
+                    </div>
+                  ))}
                 <div className="flex justify-between gap-2">
                   <span className="font-semibold">
-                    {receiptModal.paymentMethod === 'credit' ? 'Paid Now:' : 'Amount Received:'}
+                    {isPartialCredit ? 'Paid Now:' : 'Amount Received:'}
                   </span>
                   <span className="font-bold text-stone-950">
                     {formatReceiptMoney(amountReceived)}
                   </span>
                 </div>
-                {receiptModal.paymentMethod === 'credit' ? (
+                {isPartialCredit ? (
                   <div className="flex justify-between gap-2">
                     <span className="font-semibold">Remaining Debt:</span>
                     <span className="font-black text-stone-950">

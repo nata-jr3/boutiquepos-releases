@@ -11,7 +11,8 @@
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
     "cap:sync": "npm run build && npx cap sync android",
-    "cap:android": "npx cap open android"
+    "cap:android": "npx cap open android",
+    "test": "vitest run"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.3",
@@ -39,11 +40,16 @@
   "devDependencies": {
     "@capacitor/cli": "^8.6.3",
     "@tauri-apps/cli": "^2.13.0",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
     "@vitejs/plugin-react": "^4.3.4",
     "autoprefixer": "^10.4.20",
+    "jsdom": "^29.1.1",
     "postcss": "^8.4.49",
     "tailwindcss": "^3.4.16",
     "typescript": "^7.0.2",
-    "vite": "^6.0.1"
+    "vite": "^6.0.1",
+    "vitest": "^5.1.2"
   }
 }

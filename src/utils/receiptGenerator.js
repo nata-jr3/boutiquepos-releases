@@ -20,6 +20,7 @@ export function formatPaymentChannel(method) {
   if (m === 'telebirr') return 'Telebirr';
   if (m === 'cbe' || m === 'cbe_birr' || m === 'cbe birr') return 'CBE Birr';
   if (m === 'credit' || m === 'idda' || m === 'debt') return 'Credit / Idda';
+  if (m === 'split') return 'Split Payment';
   return method;
 }
 
@@ -72,11 +73,14 @@ export function generateDigitalReceiptText({
   storeLocation = 'Addis Ababa, Ethiopia',
   storePhone = '',
   cashierName = '',
+  customerName = '',
   receiptNumber = '',
   timestamp = null,
   paymentMethod = 'cash',
+  splitTenders = [],
   items = [],
   subtotal = null,
+  discountTotal = 0,
   taxAmount = 0,
   totalAmount = null,
   amountReceived = null,
@@ -89,6 +93,7 @@ export function generateDigitalReceiptText({
   const cleanLocation = (storeLocation || 'Addis Ababa, Ethiopia').trim();
   const cleanStorePhone = (storePhone || '').trim();
   const cleanCashier = (cashierName || '').trim();
+  const cleanCustomer = (customerName || '').trim();
   const cleanReceiptNumber = normalizeReceiptNumber(receiptNumber);
 
   // Formatted Local Date & Time
@@ -104,20 +109,24 @@ export function generateDigitalReceiptText({
     const size = item.size || 'Standard';
     const quantity = Number(item.quantity) || 1;
     const price = Number(item.price ?? item.soldPrice ?? item.unitPrice ?? 0);
-    return { name, size, quantity, price };
+    const disc = Number(item.lineDiscountAmount || 0);
+    return { name, size, quantity, price, disc };
   });
 
   const itemsLines = cartItems
-    .map(
-      (item) =>
-        `- ${item.name} (${item.size}) ×${item.quantity} = ${(item.price * item.quantity).toLocaleString()} ETB`
-    )
+    .map((item) => {
+      const gross = item.price * item.quantity;
+      const net = Math.max(0, gross - item.disc);
+      return item.disc > 0
+        ? `- ${item.name} (${item.size}) ×${item.quantity} = ${net.toLocaleString()} ETB (Saved ${item.disc.toLocaleString()} ETB)`
+        : `- ${item.name} (${item.size}) ×${item.quantity} = ${gross.toLocaleString()} ETB`;
+    })
     .join('\n\n');
 
   const computedSubtotal =
     subtotal !== null && subtotal !== undefined
       ? Number(subtotal)
-      : cartItems.reduce((acc, item) => acc + item.price * item.quantity, 0);
+      : cartItems.reduce((acc, item) => acc + (item.price * item.quantity - item.disc), 0);
 
   // Compute Total Amount
   const calculatedTotal =
@@ -153,10 +162,21 @@ export function generateDigitalReceiptText({
   if (cleanCashier) {
     text += `👤 *Cashier:* ${cleanCashier}\n`;
   }
+  if (cleanCustomer) {
+    text += `🛍️ *Customer:* ${cleanCustomer}\n`;
+  }
   text += `💳 *Payment Method:* ${paymentChannelLabel}\n`;
+  if (paymentMethod === 'split' && Array.isArray(splitTenders) && splitTenders.length > 0) {
+    text += splitTenders
+      .map((t) => `   • ${formatPaymentChannel(t.method)}: ${Number(t.amount).toLocaleString()} ETB`)
+      .join('\n') + '\n';
+  }
   text += `------------------------------------\n`;
   text += `${itemsLines}\n`;
   text += `------------------------------------\n`;
+  if (Number(discountTotal) > 0) {
+    text += `Discounts: -${Number(discountTotal).toLocaleString()} ETB\n`;
+  }
   if (Number(taxAmount) > 0) {
     text += `Subtotal: ${computedSubtotal.toLocaleString()} ETB\n`;
     text += `Tax (15%): ${Number(taxAmount).toLocaleString()} ETB\n`;

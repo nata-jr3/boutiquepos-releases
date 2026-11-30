@@ -75,6 +75,7 @@ export function getReceiptBarcodeValue(receiptNumber, timestamp) {
  */
 export function canPrintThermalReceipt(tenant) {
   if (!tenant) return false;
+  if (tenant.status === 'expired_locked' || tenant.is_blocked) return false;
   const tier = String(tenant.plan_tier || tenant.planTier || '').toLowerCase().trim();
   return tier === '2_years' || tier === '2years' || tier === '2-years';
 }
@@ -88,16 +89,23 @@ export function buildEscPosReceiptBytes({
   storePhone,
   receiptNumber,
   formattedDate,
+  dateTimeText,
   cashierName,
+  customerName,
   items,
+  discountTotal = 0,
   subtotal,
   taxAmount,
   totalAmount,
   paymentLabel,
+  paymentMethodLabel,
+  splitTenders = [],
   amountReceived,
   changeAmount,
   barcodeValue
 }) {
+  const displayDate = formattedDate || dateTimeText || new Date().toLocaleString();
+  const displayPaymentLabel = paymentLabel || paymentMethodLabel || 'Cash';
   const encoder = new TextEncoder();
   const chunks = [];
   const push = (...bytes) => chunks.push(new Uint8Array(bytes));
@@ -121,7 +129,7 @@ export function buildEscPosReceiptBytes({
 
   push(0x1b, 0x61, 0x00); // Left align
   line(`Receipt No: #${receiptNumber}`);
-  line(`Date: ${formattedDate}`);
+  line(`Date: ${displayDate}`);
   line(`Cashier: ${cashierName}`);
   line('--------------------------------');
   line('Qty Item           Price   Total');
@@ -137,6 +145,9 @@ export function buildEscPosReceiptBytes({
   });
 
   line('--------------------------------');
+  if (Number(discountTotal) > 0) {
+    line(padPair('Discounts:', `-${Number(discountTotal).toLocaleString()} Br`));
+  }
   line(padPair('Subtotal:', `${Number(subtotal).toLocaleString()} Br`));
   if (Number(taxAmount) > 0) {
     line(padPair('Tax (15%):', `${Number(taxAmount).toLocaleString()} Br`));
@@ -145,7 +156,15 @@ export function buildEscPosReceiptBytes({
   line(padPair('TOTAL:', `${Number(totalAmount).toLocaleString()} ETB`));
   push(0x1b, 0x45, 0x00);
   line('--------------------------------');
-  line(padPair('Payment Method:', paymentLabel));
+  if (customerName) {
+    line(`Customer: ${String(customerName).slice(0, 22)}`);
+  }
+  line(padPair('Payment Method:', displayPaymentLabel));
+  if (Array.isArray(splitTenders) && splitTenders.length > 1) {
+    splitTenders.forEach((t) => {
+      line(padPair(` - ${t.method}:`, `${Number(t.amount).toLocaleString()} Br`));
+    });
+  }
   line(padPair('Amount Received:', `${Number(amountReceived).toLocaleString()} Br`));
   line(padPair('Change:', `${Number(changeAmount).toLocaleString()} Br`));
   line('');

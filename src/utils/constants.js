@@ -47,7 +47,8 @@ export const PAYMENT_METHODS = {
   CASH: 'cash',
   TELEBIRR: 'telebirr',
   CBE_BIRR: 'cbe',
-  CREDIT: 'credit'
+  CREDIT: 'credit',
+  SPLIT: 'split'
 };
 
 export const PAYMENT_METHOD_CONFIG = {
@@ -78,6 +79,13 @@ export const PAYMENT_METHOD_CONFIG = {
     color: 'bg-amber-600 hover:bg-amber-700 text-white',
     badgeClass: 'bg-amber-100 text-amber-800 border-amber-200',
     icon: 'UserCheck'
+  },
+  [PAYMENT_METHODS.SPLIT]: {
+    label: 'Split Payment',
+    subLabel: '2+ Payment Channels',
+    color: 'bg-boutique-700 hover:bg-boutique-800 text-white',
+    badgeClass: 'bg-boutique-100 text-boutique-900 border-boutique-300',
+    icon: 'Layers'
   }
 };
 
