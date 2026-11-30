@@ -304,21 +304,39 @@ export default function DownloadGuideModal({ platform, isOpen, onClose, onLaunch
               </button>
             )}
 
-            <a
-              href="https://t.me/Boutiquepos_et"
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => playTapSound()}
-              className="w-full py-2.5 px-4 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-200 font-bold text-xs flex items-center justify-center space-x-1.5 transition"
-            >
-              <Send className="w-3.5 h-3.5 text-sky-600" />
-              <span>
-                {lang === 'am'
-                  ? 'ፋይሉን በቴሌግራም ያግኙ / ድጋፍ (@Boutiquepos_et)'
-                  : 'Get Installer / Support on Telegram (@Boutiquepos_et)'}
-              </span>
-              <ExternalLink className="w-3 h-3 text-sky-500" />
-            </a>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <a
+                href="https://t.me/BoutiqueposET"
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => playTapSound()}
+                className="w-full py-2.5 px-3 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-200 font-bold text-xs flex items-center justify-center space-x-1.5 transition"
+              >
+                <Send className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                <span>
+                  {lang === 'am'
+                    ? 'የቴሌግራም ቻናል (@BoutiqueposET)'
+                    : 'Telegram Channel (@BoutiqueposET)'}
+                </span>
+                <ExternalLink className="w-3 h-3 text-sky-500 shrink-0" />
+              </a>
+
+              <a
+                href="https://t.me/Boutiquepos_et"
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => playTapSound()}
+                className="w-full py-2.5 px-3 rounded-xl bg-boutique-50 hover:bg-boutique-100 text-boutique-900 border border-boutique-200 font-bold text-xs flex items-center justify-center space-x-1.5 transition"
+              >
+                <Send className="w-3.5 h-3.5 text-boutique-600 shrink-0" />
+                <span>
+                  {lang === 'am'
+                    ? 'የደንበኛ ድጋፍ (@Boutiquepos_et)'
+                    : 'Customer Support (@Boutiquepos_et)'}
+                </span>
+                <ExternalLink className="w-3 h-3 text-boutique-500 shrink-0" />
+              </a>
+            </div>
           </div>
         </div>
       </div>

@@ -481,6 +481,30 @@ export default function TenantSwitchModal({ isOpen, onClose }) {
             </button>
           )}
 
+          {/* Official Telegram Channel & Customer Support */}
+          <div className="grid grid-cols-2 gap-2">
+            <a
+              href="https://t.me/BoutiqueposET"
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => playTapSound()}
+              className="p-2.5 rounded-2xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-950 text-[11px] font-bold flex flex-col items-center text-center transition"
+            >
+              <span className="font-black text-sky-700">📢 Telegram Channel</span>
+              <span className="text-[10px] text-stone-600">@BoutiqueposET</span>
+            </a>
+            <a
+              href="https://t.me/Boutiquepos_et"
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => playTapSound()}
+              className="p-2.5 rounded-2xl bg-boutique-50 hover:bg-boutique-100 border border-boutique-200 text-boutique-950 text-[11px] font-bold flex flex-col items-center text-center transition"
+            >
+              <span className="font-black text-boutique-700">💬 Customer Support</span>
+              <span className="text-[10px] text-stone-600">@Boutiquepos_et</span>
+            </a>
+          </div>
+
           {/* Strict Data Privacy Box */}
           <div className="p-3 bg-stone-50 rounded-2xl border border-stone-200 flex items-start space-x-2.5 text-xs text-stone-600">
             <Shield className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />

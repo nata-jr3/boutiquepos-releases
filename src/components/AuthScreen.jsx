@@ -412,8 +412,8 @@ export default function AuthScreen({ initialMode = 'login', onClose } = {}) {
           )}
         </div>
 
-        {/* Clickable Direct Telegram Support */}
-        <div className="pt-1">
+        {/* Clickable Telegram Channel & Customer Support */}
+        <div className="pt-1 space-y-2">
           <a
             href="https://t.me/Boutiquepos_et"
             target="_blank"
@@ -425,7 +425,16 @@ export default function AuthScreen({ initialMode = 'login', onClose } = {}) {
                 <path d="M12 0C5.373 0 0 5.373 0 12s5.373 12 12 12 12-5.373 12-12S18.627 0 12 0zm5.894 8.221l-1.97 9.28c-.145.658-.537.818-1.084.508l-3-2.21-1.446 1.394c-.16.16-.295.295-.605.295l.213-3.053 5.56-5.023c.242-.213-.054-.333-.373-.121l-6.871 4.326-2.962-.924c-.643-.204-.657-.643.136-.953l11.57-4.461c.537-.197 1.006.128.832.946z" />
               </svg>
             </div>
-            <span>Need Help? Contact Support on Telegram: <strong className="underline text-sky-700">@Boutiquepos_et</strong></span>
+            <span>Customer Support on Telegram: <strong className="underline text-sky-700">@Boutiquepos_et</strong></span>
+          </a>
+
+          <a
+            href="https://t.me/BoutiqueposET"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full py-2.5 px-4 rounded-2xl bg-white hover:bg-stone-50 border border-stone-200 text-stone-800 text-xs font-bold flex items-center justify-center space-x-2 shadow-2xs active-press transition"
+          >
+            <span>📢 Official Telegram Channel (Updates &amp; Guides): <strong className="underline text-boutique-700">@BoutiqueposET</strong></span>
           </a>
         </div>
 

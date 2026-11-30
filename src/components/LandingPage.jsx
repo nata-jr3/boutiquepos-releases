@@ -350,6 +350,15 @@ export default function LandingPage({ onEnterApp }) {
               {t('nav.pricing', 'Pricing')}
             </button>
             <a 
+              href="https://t.me/BoutiqueposET" 
+              target="_blank" 
+              rel="noopener noreferrer"
+              className="hover:text-boutique-600 transition flex items-center gap-1"
+            >
+              <span>{lang === 'am' ? 'ቻናል' : 'Channel'}</span>
+              <ExternalLink className="w-3 h-3 text-stone-400" />
+            </a>
+            <a 
               href="https://t.me/Boutiquepos_et" 
               target="_blank" 
               rel="noopener noreferrer"
@@ -757,13 +766,23 @@ export default function LandingPage({ onEnterApp }) {
             </button>
             <span className="text-stone-300">&bull;</span>
             <a
+              href="https://t.me/BoutiqueposET"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-sky-600 hover:text-sky-700 hover:underline flex items-center gap-1 font-extrabold"
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>{t('footer.telegramChannel', 'Channel: @BoutiqueposET')}</span>
+            </a>
+            <span className="text-stone-300">&bull;</span>
+            <a
               href="https://t.me/Boutiquepos_et"
               target="_blank"
               rel="noopener noreferrer"
               className="text-boutique-600 hover:text-boutique-700 hover:underline flex items-center gap-1 font-extrabold"
             >
               <Send className="w-3.5 h-3.5" />
-              <span>Telegram: @Boutiquepos_et</span>
+              <span>{t('footer.telegramSupport', 'Support: @Boutiquepos_et')}</span>
             </a>
           </div>
 

@@ -185,6 +185,7 @@ export function getVipSupportDetails(tenant) {
         contactText: 'Direct VIP Line: 0904023737 (Natnael) & Priority @Boutiquepos_et',
         phoneUrl: 'tel:0904023737',
         telegramUrl: 'https://t.me/Boutiquepos_et',
+        telegramChannelUrl: 'https://t.me/BoutiqueposET',
         isVip: true,
         priority: 1
       };
@@ -193,8 +194,9 @@ export function getVipSupportDetails(tenant) {
         tier: 'priority_vip_telegram',
         badge: '⚡ 1-YEAR PRIORITY VIP QUEUE',
         badgeColor: 'bg-amber-100 text-amber-900 border-amber-300',
-        contactText: 'Priority VIP Telegram Channel: @Boutiquepos_et',
+        contactText: 'Priority VIP Telegram Support: @Boutiquepos_et',
         telegramUrl: 'https://t.me/Boutiquepos_et',
+        telegramChannelUrl: 'https://t.me/BoutiqueposET',
         isVip: true,
         priority: 2
       };
@@ -205,6 +207,7 @@ export function getVipSupportDetails(tenant) {
         badgeColor: 'bg-sky-100 text-sky-900 border-sky-300',
         contactText: 'VIP Telegram Support Desk: @Boutiquepos_et',
         telegramUrl: 'https://t.me/Boutiquepos_et',
+        telegramChannelUrl: 'https://t.me/BoutiqueposET',
         isVip: true,
         priority: 3
       };
@@ -213,8 +216,9 @@ export function getVipSupportDetails(tenant) {
         tier: 'standard',
         badge: 'Standard Support',
         badgeColor: 'bg-stone-100 text-stone-700 border-stone-200',
-        contactText: 'Community Telegram Support: @Boutiquepos_et',
+        contactText: 'Customer Telegram Support: @Boutiquepos_et',
         telegramUrl: 'https://t.me/Boutiquepos_et',
+        telegramChannelUrl: 'https://t.me/BoutiqueposET',
         isVip: false,
         priority: 4
       };
