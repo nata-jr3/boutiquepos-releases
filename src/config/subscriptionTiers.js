@@ -17,40 +17,41 @@ export const SUBSCRIPTION_TIERS = {
     supportTier: 'standard'
   },
   '1_month_promo': {
-    label: 'First Month Welcome Deal',
-    priceETB: 400,
+    label: '1 Month Starter',
+    priceETB: 500,
     durationMonths: 1,
     maxDevices: 1,
     maxCashierAccounts: 0,
     customReceiptBranding: false,
     backupFrequency: 'standard',
     supportTier: 'standard',
-    discountBadge: '50% OFF Welcome Gift'
+    discountBadge: '500 ETB/mo'
   },
   '1_month': {
     label: '1 Month Standard',
-    priceETB: 800,
+    priceETB: 500,
     durationMonths: 1,
     maxDevices: 1,
     maxCashierAccounts: 0,
     customReceiptBranding: false,
     backupFrequency: 'standard',
-    supportTier: 'standard'
+    supportTier: 'standard',
+    discountBadge: '500 ETB/mo'
   },
   '3_months': {
     label: '3 Months (Quarterly)',
-    priceETB: 2000,
+    priceETB: 1200,
     durationMonths: 3,
     maxDevices: 1,
     maxCashierAccounts: 0,
     customReceiptBranding: false,
     backupFrequency: 'standard',
     supportTier: 'standard',
-    discountBadge: 'Save 400 Birr'
+    discountBadge: '400 ETB/mo • Save 300 ETB'
   },
   '6_months': {
     label: '6 Months (Half-Year)',
-    priceETB: 4000,
+    priceETB: 2100,
     durationMonths: 6,
     maxDevices: 2,
     maxCashierAccounts: 1,
@@ -58,11 +59,11 @@ export const SUBSCRIPTION_TIERS = {
     backupFrequency: 'local_device_export',
     backupType: 'One-Tap Local Device Backup File (.bpos)',
     supportTier: 'vip_telegram',
-    discountBadge: 'Save 800 Birr'
+    discountBadge: '350 ETB/mo • Save 900 ETB'
   },
   '1_year': {
     label: '1 Year (Annual)',
-    priceETB: 8000,
+    priceETB: 3600,
     durationMonths: 12,
     maxDevices: 3,
     maxCashierAccounts: 2,
@@ -70,11 +71,11 @@ export const SUBSCRIPTION_TIERS = {
     backupFrequency: 'automated_local_snapshot',
     backupType: 'Automated Daily Local Device Snapshot Export',
     supportTier: 'priority_vip_telegram',
-    discountBadge: 'Save 1,600 Birr'
+    discountBadge: '300 ETB/mo • Save 2,400 ETB'
   },
   '2_years': {
     label: '2 Years (Ultimate)',
-    priceETB: 16000,
+    priceETB: 6000,
     durationMonths: 24,
     maxDevices: 999,
     maxCashierAccounts: 999,
@@ -83,7 +84,7 @@ export const SUBSCRIPTION_TIERS = {
     backupFrequency: 'local_multi_register',
     backupType: 'Instant Multi-Cashier Local Register & Custom Receipt Branding',
     supportTier: 'dedicated_vip_phone',
-    discountBadge: 'Save 3,200 Birr'
+    discountBadge: '250 ETB/mo • Save 6,000 ETB'
   }
 };
 

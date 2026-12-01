@@ -221,63 +221,61 @@ export default function LandingPage({ onEnterApp }) {
   const pricingPlans = [
     {
       id: 'p1',
-      name: t('pricing.plans.p1.name', 'First Month Welcome Deal'),
-      price: t('pricing.plans.p1.price', '400'),
-      regularPrice: '800',
-      period: t('pricing.plans.p1.period', '1st Month Promo'),
-      desc: t('pricing.plans.p1.desc', 'Special 50% discount for first-time subscribers completing trial.'),
-      note: t('pricing.plans.p1.note', 'Renews at normal 800 Birr/month thereafter.'),
+      name: t('pricing.plans.p1.name', '1 Month'),
+      price: t('pricing.plans.p1.price', '500'),
+      period: t('pricing.plans.p1.period', 'Monthly'),
+      desc: t('pricing.plans.p1.desc', 'Starter monthly retail license for growing boutiques.'),
+      note: t('pricing.plans.p1.note', '500 ETB/mo • Flexible monthly billing.'),
       features: t('pricing.plans.p1.features') || [
         'True Offline Selling',
         'Camera Photo Catalog',
         'Customer Debt Tracker',
-        '50% Welcome Gift (Save 400 ETB)',
+        '500 ETB / Month Rate',
         'Standard Telegram Support'
       ],
-      badge: t('pricing.plans.p1.badge', 'New Shop Welcome Gift (50% OFF!)'),
-      popular: false,
-      isWelcomeDeal: true
+      badge: t('pricing.plans.p1.badge', '500 ETB/mo'),
+      popular: false
     },
     {
       id: 'p2',
       name: t('pricing.plans.p2.name', '3 Months'),
-      price: t('pricing.plans.p2.price', '2,000'),
+      price: t('pricing.plans.p2.price', '1,200'),
       period: t('pricing.plans.p2.period', 'Quarterly'),
-      desc: t('pricing.plans.p2.desc', 'Save 400 Birr with quarterly convenience.'),
+      desc: t('pricing.plans.p2.desc', 'Save 300 Birr (400 ETB/mo effective) with quarterly convenience.'),
       features: t('pricing.plans.p2.features') || [
         'True Offline Selling',
         'Camera Photo Catalog',
         'Customer Debt Tracker',
         'Standard Telegram Support',
-        'Save 400 Birr Discount'
+        'Save 300 Birr (400 ETB/mo)'
       ],
-      badge: t('pricing.plans.p2.badge', 'Save 400 Birr!'),
+      badge: t('pricing.plans.p2.badge', '400 ETB/mo • Save 300 ETB!'),
       popular: false
     },
     {
       id: 'p3',
       name: t('pricing.plans.p3.name', '6 Months'),
-      price: t('pricing.plans.p3.price', '4,000'),
+      price: t('pricing.plans.p3.price', '2,100'),
       period: t('pricing.plans.p3.period', 'Half-Year'),
-      desc: t('pricing.plans.p3.desc', 'Most popular choice for active retail stores.'),
+      desc: t('pricing.plans.p3.desc', 'Most popular choice — just 350 ETB/month for active retail stores.'),
       features: t('pricing.plans.p3.features') || [
         'True Offline Selling',
         'Camera Photo Catalog',
         'Customer Debt Tracker',
         '24/7 Priority VIP Telegram Support',
         'One-Tap Local Device Backup File (.bpos)',
-        'Save 800 Birr Discount'
+        'Save 900 Birr (350 ETB/mo)'
       ],
-      badge: t('pricing.plans.p3.badge', 'Save 800 Birr!'),
+      badge: t('pricing.plans.p3.badge', '350 ETB/mo • Save 900 ETB!'),
       popular: true,
       popularLabel: t('pricing.popular', 'RECOMMENDED')
     },
     {
       id: 'p4',
       name: t('pricing.plans.p4.name', '1 Year'),
-      price: t('pricing.plans.p4.price', '8,000'),
+      price: t('pricing.plans.p4.price', '3,600'),
       period: t('pricing.plans.p4.period', 'Annual'),
-      desc: t('pricing.plans.p4.desc', 'Best value for established boutique businesses.'),
+      desc: t('pricing.plans.p4.desc', 'Best value at 300 ETB/month for established boutique businesses.'),
       features: t('pricing.plans.p4.features') || [
         'True Offline Selling',
         'Camera Photo Catalog',
@@ -285,18 +283,18 @@ export default function LandingPage({ onEnterApp }) {
         '24/7 Priority VIP Telegram Support',
         'Automated Daily Local Device Snapshot Export',
         'Free Extra Staff/Cashier Account',
-        'Save 1,600 Birr Discount'
+        'Save 2,400 Birr (300 ETB/mo)'
       ],
-      badge: t('pricing.plans.p4.badge', 'Save 1,600 Birr!'),
+      badge: t('pricing.plans.p4.badge', '300 ETB/mo • Save 2,400 ETB!'),
       popular: false,
       valueBadge: t('pricing.bestValue', 'BEST VALUE')
     },
     {
       id: 'p5',
       name: t('pricing.plans.p5.name', '2 Years'),
-      price: t('pricing.plans.p5.price', '16,000'),
+      price: t('pricing.plans.p5.price', '6,000'),
       period: t('pricing.plans.p5.period', '2 Years'),
-      desc: t('pricing.plans.p5.desc', 'Ultimate peace of mind with 3,200 Birr savings.'),
+      desc: t('pricing.plans.p5.desc', 'Ultimate VIP value at just 250 ETB/month with 6,000 Birr savings.'),
       features: t('pricing.plans.p5.features') || [
         'True Offline Selling',
         'Camera Photo Catalog',
@@ -306,9 +304,9 @@ export default function LandingPage({ onEnterApp }) {
         'Instant Multi-Cashier Local Register & Custom Receipt Branding',
         'Unlimited Store Devices & Multi-Cashier',
         'Free Custom Boutique Receipt Branding',
-        'Save 3,200 Birr Discount'
+        'Save 6,000 Birr (250 ETB/mo)'
       ],
-      badge: t('pricing.plans.p5.badge', 'Save 3,200 Birr!'),
+      badge: t('pricing.plans.p5.badge', '250 ETB/mo • Save 6,000 ETB!'),
       popular: false
     }
   ];

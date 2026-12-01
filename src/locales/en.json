@@ -124,56 +124,55 @@
     "save": "Save",
     "plans": {
       "p1": {
-        "name": "First Month Welcome Deal",
-        "price": "400",
-        "regularPrice": "800",
-        "badge": "New Shop Welcome Gift (50% OFF!)",
-        "period": "1st Month Promo",
-        "note": "Renews at normal 800 Birr/month thereafter.",
-        "desc": "Special 50% discount for first-time subscribers completing trial.",
+        "name": "1 Month",
+        "price": "500",
+        "badge": "500 ETB/mo",
+        "period": "Monthly",
+        "note": "Flexible month-to-month access.",
+        "desc": "Starter monthly retail license for growing boutiques.",
         "features": [
           "True Offline Selling",
           "Camera Photo Catalog",
           "Customer Debt Tracker",
-          "50% Welcome Gift (Save 400 ETB)",
+          "500 ETB / Month Rate",
           "Standard Telegram Support"
         ]
       },
       "p2": {
         "name": "3 Months",
-        "price": "2,000",
-        "badge": "Save 400 Birr!",
+        "price": "1,200",
+        "badge": "400 ETB/mo • Save 300 ETB!",
         "period": "Quarterly",
-        "desc": "Save 400 Birr with quarterly convenience.",
+        "desc": "Save 300 Birr (400 ETB/mo effective) with quarterly convenience.",
         "features": [
           "True Offline Selling",
           "Camera Photo Catalog",
           "Customer Debt Tracker",
           "Standard Telegram Support",
-          "Save 400 Birr Discount"
+          "Save 300 Birr (400 ETB/mo)"
         ]
       },
       "p3": {
         "name": "6 Months",
-        "price": "4,000",
-        "badge": "Save 800 Birr!",
+        "price": "2,100",
+        "badge": "350 ETB/mo • Save 900 ETB!",
         "period": "Half-Year",
-        "desc": "Most popular choice for active retail stores.",
+        "desc": "Most popular choice — just 350 ETB/month for active retail stores.",
         "features": [
           "True Offline Selling",
           "Camera Photo Catalog",
           "Customer Debt Tracker",
           "24/7 Priority VIP Telegram Support",
           "One-Tap Local Device Backup File (.bpos)",
-          "Save 800 Birr Discount"
+          "Save 900 Birr (350 ETB/mo)"
         ]
       },
       "p4": {
         "name": "1 Year",
-        "price": "8,000",
-        "badge": "Save 1,600 Birr!",
+        "price": "3,600",
+        "badge": "300 ETB/mo • Save 2,400 ETB!",
         "period": "Annual",
-        "desc": "Best value for established boutique businesses.",
+        "desc": "Best value at 300 ETB/month for established boutique businesses.",
         "features": [
           "True Offline Selling",
           "Camera Photo Catalog",
@@ -181,15 +180,15 @@
           "24/7 Priority VIP Telegram Support",
           "Automated Daily Local Device Snapshot Export",
           "Free Extra Staff/Cashier Account",
-          "Save 1,600 Birr Discount"
+          "Save 2,400 Birr (300 ETB/mo)"
         ]
       },
       "p5": {
         "name": "2 Years",
-        "price": "16,000",
-        "badge": "Save 3,200 Birr!",
+        "price": "6,000",
+        "badge": "250 ETB/mo • Save 6,000 ETB!",
         "period": "2 Years",
-        "desc": "Ultimate peace of mind with 3,200 Birr savings.",
+        "desc": "Ultimate VIP value at just 250 ETB/month with 6,000 Birr savings.",
         "features": [
           "True Offline Selling",
           "Camera Photo Catalog",
@@ -199,7 +198,7 @@
           "Instant Multi-Cashier Local Register & Custom Receipt Branding",
           "Unlimited Store Devices & Multi-Cashier",
           "Free Custom Boutique Receipt Branding",
-          "Save 3,200 Birr Discount"
+          "Save 6,000 Birr (250 ETB/mo)"
         ]
       }
     },

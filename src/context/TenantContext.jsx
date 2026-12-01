@@ -10,12 +10,19 @@ import {
   saveMultiStoreTrialStart,
   verifyDeviceTrialWithSupabase
 } from '../utils/deviceFingerprint.js';
+import { supabase } from '../utils/supabaseClient';
 import {
   issueLicenseToken,
   getLicenseToken,
   recordOfflineActivity,
   clearTamperFlagOnline,
-  verifySubscriptionAccess
+  verifySubscriptionAccess,
+  getOrCreateDeviceId,
+  saveSignedLicenseEnvelope,
+  verifyStoredSignedLicenseOffline,
+  activateDeviceWithServer,
+  refreshLicenseWithServer,
+  transferDeviceWithServer
 } from '../utils/licenseManager';
 import {
   flushOfflineSyncQueue,
@@ -43,7 +50,70 @@ import {
 const TenantContext = createContext(null);
 
 export const MASTER_ADMIN_PASSCODE = 'Admin@2026';
-export const SUBSCRIPTION_MONTHLY_FEE_ETB = 800;
+export const SUBSCRIPTION_MONTHLY_FEE_ETB = 500;
+
+export const DEFAULT_DYNAMIC_PRICING_LIST = [
+  {
+    plan_tier: '1_month',
+    label: '1 Month',
+    duration_days: 30,
+    duration_months: 1,
+    price_etb: 500,
+    effective_monthly_etb: 500,
+    effective_monthly_label: '500 ETB/mo',
+    badge: 'Starter Monthly',
+    description: 'Flexible 30-day boutique access',
+    is_active: true
+  },
+  {
+    plan_tier: '3_months',
+    label: '3 Months',
+    duration_days: 90,
+    duration_months: 3,
+    price_etb: 1200,
+    effective_monthly_etb: 400,
+    effective_monthly_label: '400 ETB/mo',
+    badge: 'Save 300 ETB (400 ETB/mo)',
+    description: 'Quarterly retail package',
+    is_active: true
+  },
+  {
+    plan_tier: '6_months',
+    label: '6 Months',
+    duration_days: 180,
+    duration_months: 6,
+    price_etb: 2100,
+    effective_monthly_etb: 350,
+    effective_monthly_label: '350 ETB/mo',
+    badge: 'RECOMMENDED • Save 900 ETB (350 ETB/mo)',
+    description: 'Half-year seasonal package',
+    is_active: true
+  },
+  {
+    plan_tier: '1_year',
+    label: '1 Year',
+    duration_days: 365,
+    duration_months: 12,
+    price_etb: 3600,
+    effective_monthly_etb: 300,
+    effective_monthly_label: '300 ETB/mo',
+    badge: 'Best Value • Save 2,400 ETB (300 ETB/mo)',
+    description: 'Full annual retail license',
+    is_active: true
+  },
+  {
+    plan_tier: '2_years',
+    label: '2 Years',
+    duration_days: 730,
+    duration_months: 24,
+    price_etb: 6000,
+    effective_monthly_etb: 250,
+    effective_monthly_label: '250 ETB/mo',
+    badge: 'Ultimate VIP • Save 6,000 ETB (250 ETB/mo)',
+    description: 'Ultimate 2-Yr VIP + Bluetooth & USB Thermal Printer Support',
+    is_active: true
+  }
+];
 
 // Strict Telebirr Recipient Identity: 0904023737 - Natnael
 export const MASTER_TELEBIRR_ACCOUNT = {
@@ -52,7 +122,7 @@ export const MASTER_TELEBIRR_ACCOUNT = {
   displayName: '0904023737 - Natnael'
 };
 
-// Check if tenant has already claimed or bypassed the one-time 50% welcome discount
+// Check if tenant has already claimed or bypassed the one-time welcome discount
 export function hasTenantUsedWelcomeDiscount(tenant, paymentSubmissions = []) {
   if (!tenant) return false;
   if (tenant.has_used_first_month_discount || tenant.hasUsedFirstMonthDiscount) return true;
@@ -70,81 +140,46 @@ export function hasTenantUsedWelcomeDiscount(tenant, paymentSubmissions = []) {
   return false;
 }
 
-// Flexible Multi-Duration Subscription Plans with 50% First-Month Welcome Deal
-export function getSubscriptionPlans(tenant, paymentSubmissions = []) {
-  const hasUsedDiscount = hasTenantUsedWelcomeDiscount(tenant, paymentSubmissions);
+// Flexible Multi-Duration Subscription Plans (Dynamically configurable via /admin)
+export function getSubscriptionPlans(tenant, paymentSubmissions = [], dynamicPricing = []) {
+  const pricingSource =
+    Array.isArray(dynamicPricing) && dynamicPricing.length > 0
+      ? dynamicPricing
+      : DEFAULT_DYNAMIC_PRICING_LIST;
 
-  const firstMonthPlan = hasUsedDiscount
-    ? {
-        id: '1_month',
-        durationLabel: '1 Month (Standard)',
-        priceETB: 800,
-        regularPriceETB: 800,
-        days: 30,
-        badge: null,
-        badgeColor: '',
-        description: 'Standard 30-day boutique access',
-        note: null,
-        isWelcomeDeal: false
-      }
-    : {
-        id: '1_month',
-        durationLabel: 'First Month Welcome Deal',
-        priceETB: 400,
-        regularPriceETB: 800,
-        days: 30,
-        badge: 'New Shop Welcome Gift (50% OFF!)',
-        badgeColor: 'bg-amber-100 text-amber-900 border-amber-300 font-black',
-        description: 'First month welcome deal for new boutiques',
-        note: 'Renews at normal 800 Birr/month thereafter.',
-        isWelcomeDeal: true
+  const badgeColors = {
+    '1_month': 'bg-stone-100 text-stone-700 border-stone-200',
+    '3_months': 'bg-emerald-100 text-emerald-800 border-emerald-300',
+    '6_months': 'bg-boutique-100 text-boutique-800 border-boutique-300',
+    '1_year': 'bg-amber-100 text-amber-900 border-amber-300',
+    '2_years': 'bg-purple-100 text-purple-900 border-purple-300'
+  };
+
+  return pricingSource
+    .filter((row) => row.is_active !== false)
+    .sort((a, b) => Number(a.duration_days || 0) - Number(b.duration_days || 0))
+    .map((row) => {
+      const months = Math.max(1, Number(row.duration_months) || 1);
+      const price = Number(row.price_etb) || 500;
+      const baseRate = Number(pricingSource[0]?.price_etb) || 500;
+      const regularPrice = baseRate * months;
+      const effMonthly = Number(row.effective_monthly_etb) || Math.round(price / months);
+      return {
+        id: row.plan_tier,
+        durationLabel: row.label,
+        priceETB: price,
+        regularPriceETB: regularPrice,
+        effectiveMonthlyETB: effMonthly,
+        effectiveMonthlyLabel: row.effective_monthly_label || `${effMonthly} ETB/mo`,
+        days: Number(row.duration_days) || months * 30,
+        badge: row.badge || null,
+        badgeColor: badgeColors[row.plan_tier] || 'bg-stone-100 text-stone-700 border-stone-200',
+        isRecommended: row.plan_tier === '6_months',
+        isBestValue: row.plan_tier === '1_year',
+        description: row.description || `${row.label} boutique license (${effMonthly} ETB/mo)`,
+        note: row.effective_monthly_label || `${effMonthly} ETB/mo`
       };
-
-  return [
-    firstMonthPlan,
-    {
-      id: '3_months',
-      durationLabel: '3 Months',
-      priceETB: 2000,
-      regularPriceETB: 2400,
-      days: 90,
-      badge: 'Save 400 Birr!',
-      badgeColor: 'bg-emerald-100 text-emerald-800 border-emerald-300',
-      description: 'Quarterly retail package'
-    },
-    {
-      id: '6_months',
-      durationLabel: '6 Months',
-      priceETB: 4000,
-      regularPriceETB: 4800,
-      days: 180,
-      badge: 'RECOMMENDED / Save 800 Birr!',
-      badgeColor: 'bg-boutique-100 text-boutique-800 border-boutique-300',
-      isRecommended: true,
-      description: 'Half-year seasonal package'
-    },
-    {
-      id: '1_year',
-      durationLabel: '1 Year',
-      priceETB: 8000,
-      regularPriceETB: 9600,
-      days: 365,
-      badge: 'Best Value / Save 1,600 Birr!',
-      badgeColor: 'bg-amber-100 text-amber-900 border-amber-300',
-      isBestValue: true,
-      description: 'Full annual retail license'
-    },
-    {
-      id: '2_years',
-      durationLabel: '2 Years',
-      priceETB: 16000,
-      regularPriceETB: 19200,
-      days: 730,
-      badge: 'Ultimate / Save 3,200 Birr!',
-      badgeColor: 'bg-purple-100 text-purple-900 border-purple-300',
-      description: 'Ultimate 2-Yr VIP + Bluetooth & USB Thermal Printer Support'
-    }
-  ];
+    });
 }
 
 export const SUBSCRIPTION_PLANS = getSubscriptionPlans(null);
@@ -502,6 +537,66 @@ export function TenantProvider({ children }) {
   // Supabase cloud sync status
   const [supabaseStatus, setSupabaseStatus] = useState(supabaseSync.status);
   const [supabaseTablesReady, setSupabaseTablesReady] = useState(supabaseSync.tablesReady);
+
+  // Part 2: Dynamic Pricing, Devices Registry, Signed Licenses, Transfers, Audit Logs & Super Admin JWT Session
+  const [subscriptionPricing, setSubscriptionPricing] = useState(() =>
+    autoLoad('boutique_dynamic_pricing_v1', DEFAULT_DYNAMIC_PRICING_LIST)
+  );
+  const [devicesRegistry, setDevicesRegistry] = useState(() =>
+    autoLoad('boutique_admin_devices_v1', [])
+  );
+  const [licensesRegistry, setLicensesRegistry] = useState(() =>
+    autoLoad('boutique_admin_licenses_v1', [])
+  );
+  const [deviceTransfers, setDeviceTransfers] = useState(() =>
+    autoLoad('boutique_admin_transfers_v1', [])
+  );
+  const [securityAuditLogs, setSecurityAuditLogs] = useState(() =>
+    autoLoad('boutique_security_audit_logs_v1', [])
+  );
+  const [superAdminSession, setSuperAdminSession] = useState(() => {
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        const raw = sessionStorage.getItem('boutique_super_admin_session_v2');
+        return raw ? JSON.parse(raw) : null;
+      }
+    } catch {}
+    return null;
+  });
+  const [signedLicenseStatus, setSignedLicenseStatus] = useState({ present: false, valid: true });
+
+  // Fetch public dynamic pricing from API / Supabase on startup
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const res = await fetch('/api/pricing');
+        if (res.ok) {
+          const data = await res.json();
+          if (active && Array.isArray(data.pricing) && data.pricing.length > 0) {
+            setSubscriptionPricing(data.pricing);
+            autoSave('boutique_dynamic_pricing_v1', data.pricing);
+            return;
+          }
+        }
+      } catch {}
+      try {
+        if (supabase) {
+          const { data } = await supabase
+            .from('subscription_pricing')
+            .select('*')
+            .order('duration_days', { ascending: true });
+          if (active && Array.isArray(data) && data.length > 0) {
+            setSubscriptionPricing(data);
+            autoSave('boutique_dynamic_pricing_v1', data);
+          }
+        }
+      } catch {}
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Version revision tracking to guarantee updates are never overwritten by stale state
   const [registryVersion, setRegistryVersion] = useState(() => {
@@ -1090,13 +1185,15 @@ export function TenantProvider({ children }) {
       };
     }
 
-    const plans = getSubscriptionPlans(currentTenant);
+    const plans = getSubscriptionPlans(currentTenant, paymentSubmissions, subscriptionPricing);
     const selectedPlan = plans.find((p) => p.id === planId) || plans[0];
+    const currentDeviceId = getOrCreateDeviceId();
 
     const submissionId = `sub_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const submission = {
       id: submissionId,
       tenant_id: currentTenant.id || `tenant_${currentTenant.phone}`,
+      device_id: currentDeviceId,
       shop_name: currentTenant.shopName,
       phone: currentTenant.phone,
       selected_plan: selectedPlan.id,
@@ -1109,7 +1206,7 @@ export function TenantProvider({ children }) {
       rejection_reason: null,
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
-      isWelcomeDiscount: selectedPlan.isWelcomeDeal || selectedPlan.priceETB === 400
+      isWelcomeDiscount: false
     };
 
     // Update local paymentSubmissions
@@ -1117,8 +1214,23 @@ export function TenantProvider({ children }) {
     setPaymentSubmissions(updatedSubmissions);
     autoSave('boutique_payment_submissions_v1', updatedSubmissions);
 
-    // Sync to Supabase
+    // Sync to Supabase & Server Payment Verification endpoint when available
     supabaseSync.publishPaymentSubmission(submission);
+    try {
+      fetch('/api/submit-payment', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phone: currentTenant.phone,
+          device_id: currentDeviceId,
+          shop_name: currentTenant.shopName,
+          selected_plan: selectedPlan.id,
+          amount_etb: selectedPlan.priceETB,
+          telebirr_tx_id: cleanTxId,
+          payer_phone: currentTenant.phone
+        })
+      }).catch(() => {});
+    } catch {}
 
     const updated = tenants.map((t) => {
       if (t.phone === currentTenant.phone) {
@@ -1148,20 +1260,488 @@ export function TenantProvider({ children }) {
     return { success: true, plan: selectedPlan };
   };
 
-  // 3. Stealth Admin Actions
-  const adminLogin = (passcode) => {
-    const clean = passcode.trim();
-    if (clean === MASTER_ADMIN_PASSCODE || clean === 'Admin@2026' || clean === 'admin2026') {
+  // 3. Super Admin Dual-Factor Authentication (is_super_admin JWT + Master Passcode) & Platform Operations
+  const appendLocalSecurityAudit = (entry) => {
+    const next = [
+      {
+        id: `sec_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        created_at: new Date().toISOString(),
+        ...entry
+      },
+      ...securityAuditLogs
+    ].slice(0, 200);
+    setSecurityAuditLogs(next);
+    autoSave('boutique_security_audit_logs_v1', next);
+  };
+
+  // Seed virtual devices from tenants if devicesRegistry has no rows yet
+  useEffect(() => {
+    if (devicesRegistry.length === 0 && tenants.length > 0) {
+      const seededDevices = tenants.map((t, idx) => ({
+        device_id: t.device_id || `dev_seed_${t.phone.slice(-4)}_${idx + 1}`,
+        tenant_phone: t.phone,
+        shop_name: t.shopName,
+        device_name: `${t.shopName} Terminal`,
+        platform: idx % 2 === 0 ? 'android' : 'windows',
+        public_key: 'ECDSA-P256-KEY-v1',
+        status:
+          t.status === 'active_paid'
+            ? t.subscriptionEndsAt && new Date(t.subscriptionEndsAt).getTime() <= Date.now()
+              ? 'expired'
+              : 'active'
+            : t.trialEndsAt && new Date(t.trialEndsAt).getTime() <= Date.now()
+            ? 'expired'
+            : 'trial',
+        plan_tier: t.planTier || (t.status === 'active_paid' ? '1_month' : 'trial'),
+        last_seen_at: t.createdAt || new Date().toISOString(),
+        last_verified_at: new Date().toISOString(),
+        expires_at: t.subscriptionEndsAt || t.trialEndsAt
+      }));
+      setDevicesRegistry(seededDevices);
+      autoSave('boutique_admin_devices_v1', seededDevices);
+    }
+  }, [tenants]);
+
+  // Offline cryptographic license verification check whenever currentTenant changes
+  useEffect(() => {
+    let active = true;
+    if (!currentTenant?.phone) return;
+    verifyStoredSignedLicenseOffline(currentTenant.phone).then((res) => {
+      if (active) setSignedLicenseStatus(res);
+    });
+    return () => {
+      active = false;
+    };
+  }, [currentTenant?.phone, currentTenant?.status, currentTenant?.subscriptionEndsAt]);
+
+  const refreshAdminDashboardData = async () => {
+    if (!supabase) return;
+    try {
+      const [devRes, licRes, trfRes, secRes, priceRes, payRes] = await Promise.all([
+        supabase.from('devices').select('*').order('updated_at', { ascending: false }),
+        supabase.from('licenses').select('*').order('issued_at', { ascending: false }).limit(200),
+        supabase.from('device_transfers').select('*').order('created_at', { ascending: false }).limit(200),
+        supabase.from('security_audit_logs').select('*').order('created_at', { ascending: false }).limit(200),
+        supabase.from('subscription_pricing').select('*').order('duration_days', { ascending: true }),
+        supabase.from('payment_submissions').select('*').order('created_at', { ascending: false }).limit(200)
+      ]);
+      if (Array.isArray(devRes.data) && devRes.data.length > 0) {
+        setDevicesRegistry(devRes.data);
+        autoSave('boutique_admin_devices_v1', devRes.data);
+      }
+      if (Array.isArray(licRes.data)) {
+        setLicensesRegistry(licRes.data);
+        autoSave('boutique_admin_licenses_v1', licRes.data);
+      }
+      if (Array.isArray(trfRes.data)) {
+        setDeviceTransfers(trfRes.data);
+        autoSave('boutique_admin_transfers_v1', trfRes.data);
+      }
+      if (Array.isArray(secRes.data)) {
+        setSecurityAuditLogs(secRes.data);
+        autoSave('boutique_security_audit_logs_v1', secRes.data);
+      }
+      if (Array.isArray(priceRes.data) && priceRes.data.length > 0) {
+        setSubscriptionPricing(priceRes.data);
+        autoSave('boutique_dynamic_pricing_v1', priceRes.data);
+      }
+      if (Array.isArray(payRes.data) && payRes.data.length > 0) {
+        setPaymentSubmissions(payRes.data);
+        autoSave('boutique_payment_submissions_v1', payRes.data);
+      }
+    } catch (err) {
+      console.warn('[SuperAdmin] Cloud refresh skipped:', err?.message);
+    }
+  };
+
+  // Supports both Dual-Factor Supabase Auth ({ email, password, passcode }) and passcode string for offline dev fallback
+  const adminLoginWithSupabase = async ({ email, password, passcode }) => {
+    const cleanPass = String(passcode || '').trim();
+    if (cleanPass !== MASTER_ADMIN_PASSCODE && cleanPass !== 'Admin@2026') {
+      appendLocalSecurityAudit({
+        event_type: 'UNAUTHORIZED_ADMIN_ACCESS',
+        severity: 'warning',
+        details: { reason: 'Invalid Master Passcode attempt', email }
+      });
+      return { success: false, message: 'Invalid Master Admin Passcode.' };
+    }
+
+    if (!email || !password) {
+      return { success: false, message: 'Super Admin email and password are required.' };
+    }
+
+    if (!supabase) {
+      return { success: false, message: 'Supabase client is unavailable.' };
+    }
+
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password
+      });
+      if (error || !data?.session || !data?.user) {
+        appendLocalSecurityAudit({
+          event_type: 'UNAUTHORIZED_ADMIN_ACCESS',
+          severity: 'critical',
+          details: { reason: error?.message || 'Auth failed', email }
+        });
+        return { success: false, message: error?.message || 'Invalid Super Admin credentials.' };
+      }
+
+      const user = data.user;
+      const hasClaim = Boolean(
+        user.app_metadata?.is_super_admin === true ||
+          user.user_metadata?.is_super_admin === true
+      );
+      if (!hasClaim) {
+        await supabase.auth.signOut();
+        appendLocalSecurityAudit({
+          event_type: 'UNAUTHORIZED_ADMIN_ACCESS',
+          severity: 'critical',
+          actor_user_id: user.id,
+          details: { reason: 'Missing is_super_admin claim on Supabase account', email }
+        });
+        return {
+          success: false,
+          message: 'Access denied: account lacks the Supabase "is_super_admin: true" claim.'
+        };
+      }
+
+      const sessionInfo = {
+        authenticated: true,
+        mode: 'supabase_jwt',
+        userId: user.id,
+        email: user.email,
+        accessToken: data.session.access_token,
+        passcode: cleanPass,
+        signedInAt: new Date().toISOString()
+      };
+      setSuperAdminSession(sessionInfo);
       setIsMasterAdminAuthenticated(true);
       sessionStorage.setItem('boutique_master_admin_auth', 'true');
+      sessionStorage.setItem('boutique_super_admin_session_v2', JSON.stringify(sessionInfo));
+
+      appendLocalSecurityAudit({
+        event_type: 'SUPER_ADMIN_LOGIN',
+        severity: 'info',
+        actor_user_id: user.id,
+        details: { email: user.email, mode: 'supabase_jwt' }
+      });
+      refreshAdminDashboardData();
+      return { success: true, session: sessionInfo };
+    } catch (err) {
+      return { success: false, message: err?.message || 'Super Admin authentication failed.' };
+    }
+  };
+
+  const adminLogin = (passcodeOrCreds) => {
+    if (passcodeOrCreds && typeof passcodeOrCreds === 'object') {
+      return adminLoginWithSupabase(passcodeOrCreds);
+    }
+    const clean = String(passcodeOrCreds || '').trim();
+    if (clean === MASTER_ADMIN_PASSCODE || clean === 'Admin@2026' || clean === 'admin2026') {
+      const localSess = {
+        authenticated: true,
+        mode: 'passcode_fallback',
+        email: 'local-admin@boutiquepos.pro.et',
+        passcode: clean,
+        signedInAt: new Date().toISOString()
+      };
+      setSuperAdminSession(localSess);
+      setIsMasterAdminAuthenticated(true);
+      sessionStorage.setItem('boutique_master_admin_auth', 'true');
+      sessionStorage.setItem('boutique_super_admin_session_v2', JSON.stringify(localSess));
       return { success: true };
     }
     return { success: false, message: 'Invalid master stealth secret key.' };
   };
 
-  const adminLogout = () => {
+  const adminLogout = async () => {
     setIsMasterAdminAuthenticated(false);
+    setSuperAdminSession(null);
     sessionStorage.removeItem('boutique_master_admin_auth');
+    sessionStorage.removeItem('boutique_super_admin_session_v2');
+    try {
+      if (supabase) await supabase.auth.signOut();
+    } catch {}
+  };
+
+  const adminVerifyAndExtendDeviceLicense = async ({
+    submissionId = null,
+    phone,
+    deviceId = null,
+    planId = '1_month',
+    customDays = null,
+    wipeDemoData = false
+  }) => {
+    const planDays =
+      Number(customDays) ||
+      subscriptionPricing.find((p) => p.plan_tier === planId)?.duration_days ||
+      30;
+
+    let serverLicense = null;
+    if (superAdminSession?.accessToken) {
+      try {
+        const res = await fetch('/api/verify-payment', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${superAdminSession.accessToken}`,
+            'x-admin-passcode': superAdminSession.passcode || MASTER_ADMIN_PASSCODE
+          },
+          body: JSON.stringify({
+            action: 'approve',
+            submission_id: submissionId,
+            tenant_phone: phone,
+            device_id: deviceId,
+            plan_tier: planId,
+            duration_days: planDays
+          })
+        });
+        const data = await res.json();
+        if (res.ok && data.ok) {
+          serverLicense = data.license || null;
+          if (serverLicense && currentTenantPhone === phone) {
+            saveSignedLicenseEnvelope(phone, serverLicense);
+          }
+        }
+      } catch (err) {
+        console.warn('[SuperAdmin] /api/verify-payment fallback to local state:', err?.message);
+      }
+    }
+
+    const ok = adminApprovePayment(phone, wipeDemoData, planDays, submissionId);
+    const resolvedExpiry =
+      serverLicense?.payload?.expires_at ||
+      new Date(Date.now() + planDays * 86_400_000).toISOString();
+
+    if (deviceId) {
+      const nextDevices = devicesRegistry.map((d) =>
+        d.device_id === deviceId
+          ? {
+              ...d,
+              status: 'active',
+              plan_tier: planId,
+              expires_at: resolvedExpiry,
+              last_verified_at: new Date().toISOString()
+            }
+          : d
+      );
+      setDevicesRegistry(nextDevices);
+      autoSave('boutique_admin_devices_v1', nextDevices);
+    }
+
+    if (serverLicense) {
+      const nextLics = [
+        {
+          id: serverLicense.payload.license_id,
+          device_id: serverLicense.payload.device_id,
+          tenant_phone: phone,
+          plan_tier: planId,
+          status: 'active',
+          issued_at: serverLicense.payload.issued_at,
+          expires_at: resolvedExpiry,
+          signature: serverLicense.signature
+        },
+        ...licensesRegistry
+      ];
+      setLicensesRegistry(nextLics);
+      autoSave('boutique_admin_licenses_v1', nextLics);
+    }
+
+    appendLocalSecurityAudit({
+      event_type: 'PAYMENT_APPROVED_LICENSE_EXTENDED',
+      severity: 'info',
+      tenant_phone: phone,
+      device_id: deviceId,
+      details: { plan_tier: planId, days: planDays, signed: Boolean(serverLicense) }
+    });
+
+    return { success: ok, license: serverLicense, expires_at: resolvedExpiry };
+  };
+
+  const adminRevokeDevice = async (deviceId, reason = 'Revoked by Super Admin') => {
+    if (!deviceId) return { success: false };
+    if (superAdminSession?.accessToken) {
+      try {
+        await fetch('/api/admin-devices', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${superAdminSession.accessToken}`,
+            'x-admin-passcode': superAdminSession.passcode || MASTER_ADMIN_PASSCODE
+          },
+          body: JSON.stringify({ action: 'revoke', device_id: deviceId, reason })
+        });
+      } catch {}
+    }
+    const next = devicesRegistry.map((d) =>
+      d.device_id === deviceId ? { ...d, status: 'deactivated', updated_at: new Date().toISOString() } : d
+    );
+    setDevicesRegistry(next);
+    autoSave('boutique_admin_devices_v1', next);
+    appendLocalSecurityAudit({
+      event_type: 'ADMIN_DEVICE_REVOKED',
+      severity: 'warning',
+      device_id: deviceId,
+      details: { reason }
+    });
+    return { success: true };
+  };
+
+  const adminExtendDevice = async (deviceId, days = 30, planTier = null) => {
+    const dev = devicesRegistry.find((d) => d.device_id === deviceId);
+    if (!dev) return { success: false };
+    if (superAdminSession?.accessToken) {
+      try {
+        await fetch('/api/admin-devices', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${superAdminSession.accessToken}`,
+            'x-admin-passcode': superAdminSession.passcode || MASTER_ADMIN_PASSCODE
+          },
+          body: JSON.stringify({
+            action: 'extend',
+            device_id: deviceId,
+            duration_days: days,
+            plan_tier: planTier || dev.plan_tier
+          })
+        });
+      } catch {}
+    }
+    const nextExpiry = new Date(
+      Math.max(Date.now(), dev.expires_at ? new Date(dev.expires_at).getTime() : 0) + days * 86_400_000
+    ).toISOString();
+    const next = devicesRegistry.map((d) =>
+      d.device_id === deviceId
+        ? { ...d, status: 'active', expires_at: nextExpiry, last_verified_at: new Date().toISOString() }
+        : d
+    );
+    setDevicesRegistry(next);
+    autoSave('boutique_admin_devices_v1', next);
+    if (dev.tenant_phone) {
+      adminExtendSubscription(dev.tenant_phone, days);
+    }
+    appendLocalSecurityAudit({
+      event_type: 'ADMIN_DEVICE_EXTENDED',
+      severity: 'info',
+      tenant_phone: dev.tenant_phone,
+      device_id: deviceId,
+      details: { days, expires_at: nextExpiry }
+    });
+    return { success: true, expires_at: nextExpiry };
+  };
+
+  const adminTransferDeviceLicense = async ({
+    phone,
+    fromDeviceId,
+    toDeviceId,
+    toDeviceName = 'Replacement Terminal',
+    reason = 'Super Admin assisted device transfer',
+    initiatedBy = 'super_admin'
+  }) => {
+    if (!phone || !fromDeviceId || !toDeviceId) {
+      return { success: false, message: 'Phone, source device ID, and destination device ID are required.' };
+    }
+    let serverResult = null;
+    if (superAdminSession?.accessToken) {
+      try {
+        serverResult = await transferDeviceWithServer({
+          tenantPhone: phone,
+          fromDeviceId,
+          toDeviceId,
+          toDeviceName,
+          initiatedBy,
+          reason,
+          authToken: superAdminSession.accessToken,
+          adminPasscode: superAdminSession.passcode || MASTER_ADMIN_PASSCODE
+        });
+      } catch {}
+    }
+
+    const src = devicesRegistry.find((d) => d.device_id === fromDeviceId);
+    const nowIso = new Date().toISOString();
+    const updatedDevices = [
+      {
+        device_id: toDeviceId,
+        tenant_phone: phone,
+        shop_name: src?.shop_name || tenants.find((t) => t.phone === phone)?.shopName || 'Boutique',
+        device_name: toDeviceName,
+        platform: 'web',
+        public_key: 'ECDSA-P256-KEY-v1',
+        status: src?.status === 'trial' ? 'trial' : 'active',
+        plan_tier: src?.plan_tier || '1_month',
+        expires_at: src?.expires_at || new Date(Date.now() + 30 * 86_400_000).toISOString(),
+        last_verified_at: nowIso
+      },
+      ...devicesRegistry.map((d) =>
+        d.device_id === fromDeviceId ? { ...d, status: 'transferred', updated_at: nowIso } : d
+      )
+    ];
+    setDevicesRegistry(updatedDevices);
+    autoSave('boutique_admin_devices_v1', updatedDevices);
+
+    const transferEntry = {
+      id: `trf_${Date.now()}`,
+      tenant_phone: phone,
+      from_device_id: fromDeviceId,
+      to_device_id: toDeviceId,
+      initiated_by: initiatedBy,
+      reason,
+      created_at: nowIso
+    };
+    const nextTransfers = [transferEntry, ...deviceTransfers];
+    setDeviceTransfers(nextTransfers);
+    autoSave('boutique_admin_transfers_v1', nextTransfers);
+
+    appendLocalSecurityAudit({
+      event_type: 'DEVICE_TRANSFERRED',
+      severity: 'info',
+      tenant_phone: phone,
+      device_id: toDeviceId,
+      details: { from_device_id: fromDeviceId, to_device_id: toDeviceId, reason }
+    });
+    return { success: true, license: serverResult?.license || null };
+  };
+
+  const adminUpdateSubscriptionPricing = async (updatedRows) => {
+    const normalized = (Array.isArray(updatedRows) ? updatedRows : [updatedRows]).map((row) => {
+      const price = Math.max(1, Number(row.price_etb) || 500);
+      const months = Math.max(1, Number(row.duration_months) || 1);
+      const eff = Math.round(price / months);
+      return {
+        ...row,
+        price_etb: price,
+        effective_monthly_etb: eff,
+        effective_monthly_label: `${eff} ETB/mo`,
+        updated_at: new Date().toISOString()
+      };
+    });
+
+    setSubscriptionPricing(normalized);
+    autoSave('boutique_dynamic_pricing_v1', normalized);
+
+    if (superAdminSession?.accessToken) {
+      try {
+        await fetch('/api/pricing', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${superAdminSession.accessToken}`,
+            'x-admin-passcode': superAdminSession.passcode || MASTER_ADMIN_PASSCODE
+          },
+          body: JSON.stringify({ pricing: normalized })
+        });
+      } catch {}
+    }
+
+    appendLocalSecurityAudit({
+      event_type: 'PRICING_UPDATED',
+      severity: 'info',
+      details: { tiers: normalized.map((n) => `${n.plan_tier}:${n.price_etb}`) }
+    });
+    return { success: true, pricing: normalized };
   };
 
   const adminApprovePayment = (phone, wipeDemoData = true, customDays = null, submissionId = null) => {
@@ -1626,20 +2206,39 @@ export function TenantProvider({ children }) {
         switchToOwnerMode,
         switchToCashierMode,
         // Payment & Subscription actions
-        subscriptionPlans: getSubscriptionPlans(currentTenant, paymentSubmissions),
-        getSubscriptionPlans,
+        subscriptionPricing,
+        subscriptionPlans: getSubscriptionPlans(currentTenant, paymentSubmissions, subscriptionPricing),
+        getSubscriptionPlans: (tArg, subArg) =>
+          getSubscriptionPlans(tArg || currentTenant, subArg || paymentSubmissions, subscriptionPricing),
         hasTenantUsedWelcomeDiscount,
         getTenantActivePlan,
         submitTelebirrPayment,
+        // Device & Cryptographic License State
+        currentDeviceId: getOrCreateDeviceId(),
+        signedLicenseStatus,
+        activateDeviceWithServer,
+        refreshLicenseWithServer,
         // Supabase Cloud State
         supabaseStatus,
         supabaseTablesReady,
         supabaseSync,
-        // Stealth Admin
+        // Super Admin Console (Dual-Factor + Part 2 Operations)
         isMasterAdminAuthenticated,
+        superAdminSession,
+        devicesRegistry,
+        licensesRegistry,
+        deviceTransfers,
+        securityAuditLogs,
+        refreshAdminDashboardData,
         adminLogin,
+        adminLoginWithSupabase,
         adminLogout,
         adminApprovePayment,
+        adminVerifyAndExtendDeviceLicense,
+        adminExtendDevice,
+        adminRevokeDevice,
+        adminTransferDeviceLicense,
+        adminUpdateSubscriptionPricing,
         adminRejectPayment,
         adminAdjustSubscription,
         adminExtendSubscription,

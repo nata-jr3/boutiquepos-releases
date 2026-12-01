@@ -318,15 +318,10 @@ export default function PaywallModal() {
                   </div>
                   <div className="flex items-baseline space-x-1.5 mt-0.5">
                     <span className="text-2xl font-black text-stone-900">
-                      {hasUsedDiscount ? '800' : '400'}
+                      500
                     </span>
-                    {!hasUsedDiscount && (
-                      <span className="text-xs text-stone-400 line-through font-mono">
-                        800
-                      </span>
-                    )}
                     <span className="text-xs font-bold text-stone-500">
-                      ETB {!hasUsedDiscount ? '(1st Mo Welcome Deal)' : '/ Month'} &bull; 1 to 24 Months
+                      ETB / Month &bull; Plans from 250 ETB/mo
                     </span>
                   </div>
                   <p className="text-[10px] text-emerald-700 font-bold mt-0.5">
