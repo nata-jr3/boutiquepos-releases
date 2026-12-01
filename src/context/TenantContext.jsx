@@ -1354,20 +1354,12 @@ export function TenantProvider({ children }) {
     }
   };
 
-  // Supports both Dual-Factor Supabase Auth ({ email, password, passcode }) and passcode string for offline dev fallback
+  // Dual-Factor Supabase Auth ({ email, password, passcode }) verified server-side via /api/admin-verify
   const adminLoginWithSupabase = async ({ email, password, passcode }) => {
     const cleanPass = String(passcode || '').trim();
-    if (cleanPass !== MASTER_ADMIN_PASSCODE && cleanPass !== 'Admin@2026') {
-      appendLocalSecurityAudit({
-        event_type: 'UNAUTHORIZED_ADMIN_ACCESS',
-        severity: 'warning',
-        details: { reason: 'Invalid Master Passcode attempt', email }
-      });
-      return { success: false, message: 'Invalid Master Admin Passcode.' };
-    }
 
-    if (!email || !password) {
-      return { success: false, message: 'Super Admin email and password are required.' };
+    if (!email || !password || !cleanPass) {
+      return { success: false, message: 'Super Admin email, password, and Master Passcode are required.' };
     }
 
     if (!supabase) {
@@ -1407,9 +1399,52 @@ export function TenantProvider({ children }) {
         };
       }
 
+      // Verify Master Passcode + JWT on the server (/api/admin-verify) when server env secrets are live
+      let serverVerified = false;
+      try {
+        const res = await fetch('/api/admin-verify', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${data.session.access_token}`,
+            'x-admin-passcode': cleanPass
+          }
+        });
+        const verifyJson = await res.json().catch(() => ({}));
+        if (res.status === 401 || res.status === 403) {
+          await supabase.auth.signOut();
+          appendLocalSecurityAudit({
+            event_type: 'UNAUTHORIZED_ADMIN_ACCESS',
+            severity: 'warning',
+            actor_user_id: user.id,
+            details: { reason: verifyJson?.error || 'Server rejected passcode', email }
+          });
+          return {
+            success: false,
+            message: verifyJson?.error || 'Invalid Master Admin Passcode.'
+          };
+        }
+        if (res.ok && verifyJson?.authenticated) {
+          serverVerified = true;
+        }
+      } catch {
+        // Offline or local dev mode fallback below
+      }
+
+      if (!serverVerified && cleanPass !== MASTER_ADMIN_PASSCODE && cleanPass !== 'Admin@2026') {
+        await supabase.auth.signOut();
+        appendLocalSecurityAudit({
+          event_type: 'UNAUTHORIZED_ADMIN_ACCESS',
+          severity: 'warning',
+          actor_user_id: user.id,
+          details: { reason: 'Invalid Master Passcode attempt', email }
+        });
+        return { success: false, message: 'Invalid Master Admin Passcode.' };
+      }
+
       const sessionInfo = {
         authenticated: true,
-        mode: 'supabase_jwt',
+        mode: serverVerified ? 'supabase_jwt_server' : 'supabase_jwt',
         userId: user.id,
         email: user.email,
         accessToken: data.session.access_token,

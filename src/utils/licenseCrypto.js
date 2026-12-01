@@ -12,8 +12,8 @@
 export const DEFAULT_LICENSE_PUBLIC_KEY_JWK = {
   kty: 'EC',
   crv: 'P-256',
-  x: '34zSmjVN3xpYyBHTcOm4UaXRKtsnYXdr9zs2MGdK4WQ',
-  y: '390C9fe4nzNN2NMdqHayH7DXXBRzmjauecTOjAhuBAI',
+  x: 'EQ93zT6dOpH1jkG5mvWZ6mkhp7zEzXYEzAOMXMKypIA',
+  y: 'PlTklSyTWwRBRBlzI-4_x4ier_WGXHht9Gm6kWJMWOA',
   ext: true,
   key_ops: ['verify']
 };
