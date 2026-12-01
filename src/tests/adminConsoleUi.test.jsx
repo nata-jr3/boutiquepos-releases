@@ -3,8 +3,13 @@ import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import * as matchers from '@testing-library/jest-dom/matchers';
-import { TenantProvider, getSubscriptionPlans } from '../context/TenantContext';
+import { TenantProvider, useTenant, getSubscriptionPlans } from '../context/TenantContext';
 import StealthAdminConsole from '../components/StealthAdminConsole';
+
+function RouteProbe() {
+  const { viewRoute } = useTenant();
+  return <div data-testid="view-route">{viewRoute}</div>;
+}
 
 vi.mock('canvas-confetti', () => ({ default: vi.fn() }));
 expect.extend(matchers);
@@ -81,5 +86,35 @@ describe('Part 2 Super Admin Console UI & Dual-Factor Gate', () => {
       '300 ETB/mo',
       '250 ETB/mo'
     ]);
+  });
+
+  it('Blocks predictable /admin & #admin routes and opens Super Admin strictly on /#ops-console-master', () => {
+    window.history.pushState({}, '', '/admin');
+    render(
+      <TenantProvider>
+        <RouteProbe />
+      </TenantProvider>
+    );
+    expect(screen.getByTestId('view-route').textContent).toBe('shop');
+
+    cleanup();
+    window.history.pushState({}, '', '/#admin');
+    render(
+      <TenantProvider>
+        <RouteProbe />
+      </TenantProvider>
+    );
+    expect(screen.getByTestId('view-route').textContent).toBe('shop');
+
+    cleanup();
+    window.history.pushState({}, '', '/#ops-console-master');
+    render(
+      <TenantProvider>
+        <RouteProbe />
+      </TenantProvider>
+    );
+    expect(screen.getByTestId('view-route').textContent).toBe('admin');
+
+    window.history.pushState({}, '', '/');
   });
 });

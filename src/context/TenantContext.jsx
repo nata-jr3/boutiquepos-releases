@@ -440,7 +440,7 @@ export function TenantProvider({ children }) {
     return sessionStorage.getItem('boutique_master_admin_auth') === 'true';
   });
 
-  // Active view: 'shop' (mobile POS) or 'admin' (stealth back-office at dedicated #ops-console-master or /admin)
+  // Active view: 'shop' (mobile POS) or 'admin' (stealth back-office strictly at #ops-console-master)
   const [viewRoute, setViewRoute] = useState(() => {
     if (typeof window !== 'undefined') {
       const hash = window.location.hash;
@@ -449,9 +449,6 @@ export function TenantProvider({ children }) {
       if (
         hash === '#ops-console-master' ||
         hash === '#ops-vault-k89z' ||
-        hash === '#admin' ||
-        path === '/admin' ||
-        path.startsWith('/admin') ||
         path.includes('ops-console-master') ||
         path.includes('vault-admin-gate') ||
         search.includes('ops=master')
@@ -499,18 +496,11 @@ export function TenantProvider({ children }) {
     }
   }, []);
 
-  // Sync route changes from URL hash and pathname
+  // Sync route changes strictly from stealth hash
   useEffect(() => {
     const handleRouteSync = () => {
       const hash = window.location.hash;
-      const path = window.location.pathname;
-      if (
-        hash === '#ops-console-master' ||
-        hash === '#ops-vault-k89z' ||
-        hash === '#admin' ||
-        path === '/admin' ||
-        path.startsWith('/admin')
-      ) {
+      if (hash === '#ops-console-master' || hash === '#ops-vault-k89z') {
         setViewRoute('admin');
       } else if (hash.includes('partner-live')) {
         const partner = extractPartnerParams();
