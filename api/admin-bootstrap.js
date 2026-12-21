@@ -18,8 +18,6 @@ export default async function handler(req, res) {
       body: parseJsonBody(req),
       passcodeHeader: req.headers?.['x-admin-passcode'] || '',
       expectedPasscode: adminPasscode,
-      recoveryHeader: req.headers?.['x-admin-recovery'] || '',
-      expectedRecoveryToken: process.env.ADMIN_RECOVERY_TOKEN || '',
       ip: getClientIp(req)
     });
     return sendApiResult(res, result);
