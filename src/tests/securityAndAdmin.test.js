@@ -481,5 +481,18 @@ describe('Part 1 & 2: Cryptographic Licensing, Nonce Replay, Clock Tamper, Rate 
     expect(second.ok).toBe(false);
     expect(second.status).toBe(403);
     expect(second.code).toBe('SUPER_ADMIN_ALREADY_EXISTS');
+
+    // Authorized 1-time server recovery secret allows reset ONLY while ADMIN_RECOVERY_TOKEN matches
+    const recovered = await handleBootstrapSuperAdmin({
+      store,
+      body: { email: 'superadmin@boutiquepos.pro.et', password: 'RecoveredPassword1!' },
+      passcodeHeader: 'SecretPass#2026!',
+      expectedPasscode: 'SecretPass#2026!',
+      recoveryHeader: 'one-time-recovery-xyz',
+      expectedRecoveryToken: 'one-time-recovery-xyz',
+      ip: '192.168.1.12'
+    });
+    expect(recovered.ok).toBe(true);
+    expect(recovered.status).toBe(200);
   });
 });
