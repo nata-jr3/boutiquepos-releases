@@ -189,7 +189,7 @@ CREATE TABLE IF NOT EXISTS public.payment_submissions (
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- 5. Strict RLS Enforcement across all tables (See supabase/migrations/20261201_licensing_security_part1_part2.sql)
+-- 5. Strict RLS Enforcement across all tables (See supabase/migrations/20261203_all_create_and_superadmin.sql)
 ALTER TABLE public.tenants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.devices ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.licenses ENABLE ROW LEVEL SECURITY;
@@ -200,6 +200,39 @@ ALTER TABLE public.security_audit_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.auth_nonces ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.rate_limits ENABLE ROW LEVEL SECURITY;
 
--- Promote your Super Admin Auth account:
--- UPDATE auth.users SET raw_app_meta_data = COALESCE(raw_app_meta_data, '{}'::jsonb) || '{"is_super_admin": true}'::jsonb WHERE email = 'admin@boutiquepos.pro.et';
+-- 6. Create & Promote Super Admin Auth Account (admin@boutiquepos.pro.et / Admin@2026!)
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+DO $$
+DECLARE
+  v_admin_email CONSTANT TEXT := 'admin@boutiquepos.pro.et';
+  v_admin_pass  CONSTANT TEXT := 'Admin@2026!';
+  v_uid UUID;
+BEGIN
+  SELECT id INTO v_uid FROM auth.users WHERE email = v_admin_email LIMIT 1;
+  IF v_uid IS NULL THEN
+    v_uid := gen_random_uuid();
+    INSERT INTO auth.users (
+      instance_id, id, aud, role, email, encrypted_password,
+      email_confirmed_at, raw_app_meta_data, raw_user_meta_data,
+      created_at, updated_at, confirmation_token, email_change, email_change_token_new, recovery_token
+    ) VALUES (
+      '00000000-0000-0000-0000-000000000000', v_uid, 'authenticated', 'authenticated',
+      v_admin_email, crypt(v_admin_pass, gen_salt('bf')), NOW(),
+      '{"provider":"email","providers":["email"],"is_super_admin":true}'::jsonb,
+      '{"is_super_admin":true}'::jsonb, NOW(), NOW(), '', '', '', ''
+    );
+  ELSE
+    UPDATE auth.users
+    SET encrypted_password = crypt(v_admin_pass, gen_salt('bf')),
+        email_confirmed_at = COALESCE(email_confirmed_at, NOW()),
+        raw_app_meta_data = COALESCE(raw_app_meta_data, '{}'::jsonb) || '{"provider":"email","providers":["email"],"is_super_admin":true}'::jsonb,
+        raw_user_meta_data = COALESCE(raw_user_meta_data, '{}'::jsonb) || '{"is_super_admin":true}'::jsonb
+    WHERE id = v_uid;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM auth.identities WHERE user_id = v_uid AND provider = 'email') THEN
+    INSERT INTO auth.identities (id, user_id, identity_data, provider, provider_id, last_sign_in_at, created_at, updated_at)
+    VALUES (gen_random_uuid(), v_uid, jsonb_build_object('sub', v_uid::text, 'email', v_admin_email, 'email_verified', true, 'phone_verified', false), 'email', v_uid::text, NOW(), NOW(), NOW());
+  END IF;
+END $$;
+NOTIFY pgrst, 'reload schema';
 `;

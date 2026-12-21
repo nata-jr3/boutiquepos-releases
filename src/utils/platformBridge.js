@@ -31,6 +31,27 @@ export function getPlatformType() {
   return 'web';
 }
 
+export const CLOUD_API_ORIGIN = (
+  import.meta?.env?.VITE_API_BASE_URL || 'https://boutiquepos.pro.et'
+).replace(/\/+$/, '');
+
+/**
+ * Resolve API URL so native Capacitor/Tauri shells call production Vercel APIs
+ * instead of localhost, while web deployments use same-origin /api/...
+ */
+export function getApiUrl(path = '/api') {
+  const cleanPath = path.startsWith('/') ? path : `/${path}`;
+  if (typeof window === 'undefined') return cleanPath;
+  if (isNativeApp()) {
+    return `${CLOUD_API_ORIGIN}${cleanPath}`;
+  }
+  const host = window.location?.hostname || '';
+  if (host === 'localhost' && window.location?.protocol !== 'http:' && window.location?.protocol !== 'https:') {
+    return `${CLOUD_API_ORIGIN}${cleanPath}`;
+  }
+  return cleanPath;
+}
+
 /**
  * Retrieve persistent hardware identifier:
  * - Windows Desktop (Tauri v2): Machine UUID via Rust `get_machine_id` command + OS metadata

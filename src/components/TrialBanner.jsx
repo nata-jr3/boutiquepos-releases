@@ -9,11 +9,20 @@ export default function TrialBanner() {
     trialDaysRemaining,
     subscriptionDaysRemaining,
     is3DayWarning,
-    isOnline,
+    subscriptionPlans,
     setPaymentModalOpen
   } = useTenant();
 
   if (!currentTenant) return null;
+
+  const lowestMonthly =
+    Array.isArray(subscriptionPlans) && subscriptionPlans.length > 0
+      ? Math.min(...subscriptionPlans.map((p) => Number(p.effectiveMonthlyETB || p.priceETB || 250)))
+      : 250;
+  const starterMonthly =
+    Array.isArray(subscriptionPlans) && subscriptionPlans.length > 0
+      ? Number(subscriptionPlans[0]?.priceETB || 500)
+      : 500;
 
   const isTrial = currentTenant.status === 'trial';
   const isPaid = currentTenant.status === 'active_paid';
@@ -37,7 +46,7 @@ export default function TrialBanner() {
             <>
               <Clock className="w-3.5 h-3.5 text-stone-950 shrink-0" />
               <span className="truncate">
-                Trial Mode: <strong>{trialDaysRemaining} {trialDaysRemaining === 1 ? 'Day' : 'Days'} Left</strong> &middot; Plans from 400 ETB (50% Welcome Deal)
+                Trial: <strong>{trialDaysRemaining}d left</strong> &middot; From {lowestMonthly} ETB/mo ({starterMonthly} ETB/1mo)
               </span>
             </>
           )}

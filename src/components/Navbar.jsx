@@ -71,8 +71,8 @@ export default function Navbar() {
 
   return (
     <>
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-stone-200 shadow-xs px-3.5 lg:px-6 py-2">
-        <div className="flex items-center justify-between max-w-md lg:max-w-none mx-auto">
+      <header className="sticky top-0 z-30 safe-top bg-white/95 backdrop-blur-md border-b border-stone-200 shadow-xs px-2.5 sm:px-4 lg:px-6 py-2">
+        <div className="flex items-center justify-between gap-1 sm:gap-2 max-w-md lg:max-w-none mx-auto">
           {/* Boutique Shop Profile Trigger */}
           <button
             type="button"
@@ -84,13 +84,13 @@ export default function Navbar() {
                 setSettingsModalOpen(true);
               }
             }}
-            className="flex items-center space-x-2 text-left active-press transition min-w-0 pr-2"
+            className="flex items-center space-x-1.5 sm:space-x-2 text-left active-press transition flex-1 min-w-0 pr-0.5"
             title={isCashierMode ? "Cashier Mode - Tap to enter Master Owner PIN" : "View Shop Account & Subscription"}
           >
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-boutique-500 to-boutique-700 text-white flex items-center justify-center shadow-md shrink-0">
-              <Store className="w-5 h-5 text-white" />
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-br from-boutique-500 to-boutique-700 text-white flex items-center justify-center shadow-md shrink-0">
+              <Store className="w-4 h-4 sm:w-5 sm:h-5 text-white" />
             </div>
-            <div className="min-w-0 max-w-[140px] sm:max-w-[170px]">
+            <div className="min-w-0 flex-1">
               <span className="font-black text-stone-900 tracking-tight text-xs truncate leading-tight block">
                 {currentTenant?.shopName || 'BoutiquePOS'}
               </span>
@@ -105,7 +105,7 @@ export default function Navbar() {
           </button>
 
           {/* Right Header Actions */}
-          <div className="flex items-center space-x-1.5 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             {isPartnerView ? (
               /* Partner View Status Badge */
               <div className="flex items-center space-x-1.5 bg-sky-950 text-white px-2.5 py-1.5 rounded-xl text-[10px] font-black border border-sky-800 shadow-2xs">
@@ -180,7 +180,7 @@ export default function Navbar() {
                     playTapSound();
                     setRentSettingsModalOpen(true);
                   }}
-                  className="w-8 h-8 rounded-xl bg-stone-100 text-stone-700 hover:bg-stone-200 flex items-center justify-center transition active-press border border-stone-200"
+                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-stone-100 text-stone-700 hover:bg-stone-200 flex items-center justify-center transition active-press border border-stone-200"
                   title="Monthly Shop Rent Settings"
                   aria-label="Rent settings"
                 >
@@ -193,7 +193,7 @@ export default function Navbar() {
                     playTapSound();
                     lockCounter();
                   }}
-                  className="w-8 h-8 rounded-xl bg-stone-100 text-stone-700 hover:bg-stone-200 flex items-center justify-center transition active-press border border-stone-200"
+                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-stone-100 text-stone-700 hover:bg-stone-200 flex items-center justify-center transition active-press border border-stone-200"
                   title="Quick-Lock Counter (የይለፍ ቃል ቆልፍ)"
                   aria-label="Lock counter"
                 >
@@ -202,11 +202,11 @@ export default function Navbar() {
 
                 {/* Subtle Non-Clickable Cloud Synced Status */}
                 <div
-                  className="flex items-center space-x-1 px-2 py-1.5 rounded-xl bg-stone-50 border border-stone-200 text-[10px] font-bold text-stone-600 select-none"
+                  className="hidden sm:flex items-center space-x-1 px-2 py-1.5 rounded-xl bg-stone-50 border border-stone-200 text-[10px] font-bold text-stone-600 select-none"
                   title="Silent background cloud synchronization active"
                 >
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  <span className="hidden sm:inline">Synced</span>
+                  <span>Synced</span>
                 </div>
 
                 {/* Cart Trigger (opens drawer on mobile; focuses Sell Counter on desktop) */}
@@ -218,7 +218,7 @@ export default function Navbar() {
                       setIsCartOpen(true);
                     }
                   }}
-                  className={`relative flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl transition-all active-press min-h-[36px] ${
+                  className={`relative flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-2.5 py-1.5 rounded-xl transition-all active-press min-h-[34px] sm:min-h-[36px] ${
                     cartBounce ? 'scale-110 shadow-lg ring-2 ring-amber-400' : ''
                   } ${
                     cartItemCount > 0

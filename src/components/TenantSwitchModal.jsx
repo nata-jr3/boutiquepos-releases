@@ -101,8 +101,8 @@ export default function TenantSwitchModal({ isOpen, onClose }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-150">
-      <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl shadow-float overflow-hidden flex flex-col max-h-[92vh] border border-stone-200">
+    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 pt-[max(1rem,env(safe-area-inset-top))] sm:p-4 animate-in fade-in duration-150">
+      <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl shadow-float overflow-hidden flex flex-col max-h-[calc(100dvh-max(1.25rem,env(safe-area-inset-top)))] sm:max-h-[90vh] border border-stone-200">
         {/* Header */}
         <div className="px-5 py-4 border-b border-stone-200 flex items-center justify-between bg-stone-50">
           <div className="flex items-center space-x-2.5">

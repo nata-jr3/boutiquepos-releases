@@ -18,6 +18,7 @@ import {
   handleAdminVerifyPayment,
   handleManagePricing,
   handleAdminDeviceOverride,
+  handleBootstrapSuperAdmin,
   verifySuperAdminRequest
 } from '../../lib/serverSecurity.js';
 
@@ -441,5 +442,44 @@ describe('Part 1 & 2: Cryptographic Licensing, Nonce Replay, Clock Tamper, Rate 
     expect(sql).toMatch(/'6_months'.*2100.*'350 ETB\/mo'/);
     expect(sql).toMatch(/'1_year'.*3600.*'300 ETB\/mo'/);
     expect(sql).toMatch(/'2_years'.*6000.*'250 ETB\/mo'/);
+  });
+
+  it('7. One-time Super Admin bootstrap requires valid passcode & locks permanently once an admin exists', async () => {
+    const store = createInMemorySecurityStore();
+
+    // Wrong passcode rejected
+    const badPass = await handleBootstrapSuperAdmin({
+      store,
+      body: { email: 'owner@boutiquepos.pro.et', password: 'StrongPassword1!' },
+      passcodeHeader: 'WrongPasscode',
+      expectedPasscode: 'SecretPass#2026!',
+      ip: '192.168.1.10'
+    });
+    expect(badPass.ok).toBe(false);
+    expect(badPass.status).toBe(403);
+    expect(badPass.code).toBe('INVALID_ADMIN_PASSCODE');
+
+    // First-time valid bootstrap creates confirmed super admin
+    const first = await handleBootstrapSuperAdmin({
+      store,
+      body: { email: 'superadmin@boutiquepos.pro.et', password: 'StrongPassword1!' },
+      passcodeHeader: 'SecretPass#2026!',
+      expectedPasscode: 'SecretPass#2026!',
+      ip: '192.168.1.10'
+    });
+    expect(first.ok).toBe(true);
+    expect(first.status).toBe(200);
+
+    // Second attempt permanently locked even with valid passcode
+    const second = await handleBootstrapSuperAdmin({
+      store,
+      body: { email: 'attacker@example.com', password: 'StrongPassword1!' },
+      passcodeHeader: 'SecretPass#2026!',
+      expectedPasscode: 'SecretPass#2026!',
+      ip: '192.168.1.11'
+    });
+    expect(second.ok).toBe(false);
+    expect(second.status).toBe(403);
+    expect(second.code).toBe('SUPER_ADMIN_ALREADY_EXISTS');
   });
 });

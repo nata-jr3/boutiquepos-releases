@@ -32,6 +32,7 @@ export default function TelebirrPaymentModal() {
     setPaymentModalOpen,
     submitTelebirrPayment,
     paymentSubmissions,
+    subscriptionPricing,
     isOnline
   } = useTenant();
 
@@ -43,8 +44,8 @@ export default function TelebirrPaymentModal() {
   const [error, setError] = useState('');
   const [countdownSeconds, setCountdownSeconds] = useState(600); // 10 minutes
 
-  // Active plans dynamic to current tenant welcome discount & approved submission history
-  const subscriptionPlans = getSubscriptionPlans(currentTenant, paymentSubmissions);
+  // Active plans dynamic to live pricing & current tenant history
+  const subscriptionPlans = getSubscriptionPlans(currentTenant, paymentSubmissions, subscriptionPricing);
   const selectedPlan =
     subscriptionPlans.find((p) => p.id === selectedPlanId) || subscriptionPlans[0];
 
@@ -147,10 +148,10 @@ export default function TelebirrPaymentModal() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
-      <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl shadow-float overflow-hidden flex flex-col max-h-[92vh] border border-stone-200">
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 pt-[max(1rem,env(safe-area-inset-top))] sm:p-4 animate-in fade-in duration-200">
+      <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl shadow-float overflow-hidden flex flex-col max-h-[calc(100dvh-max(1.25rem,env(safe-area-inset-top)))] sm:max-h-[90vh] border border-stone-200">
         {/* Header */}
-        <div className="px-5 py-4 border-b border-stone-200 flex items-center justify-between bg-stone-50">
+        <div className="px-5 py-4 border-b border-stone-200 flex items-center justify-between bg-stone-50 shrink-0">
           <div className="flex items-center space-x-2.5">
             <div className="w-9 h-9 rounded-2xl bg-gradient-to-br from-sky-500 to-blue-600 text-white flex items-center justify-center font-black shadow-xs text-xs">
               tele
@@ -177,7 +178,7 @@ export default function TelebirrPaymentModal() {
         </div>
 
         {/* Modal Content */}
-        <div className="p-5 overflow-y-auto space-y-4">
+        <div className="p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] overflow-y-auto space-y-4">
           {/* STATE A: Under Review (Countdown Timer) */}
           {isPending ? (
             <div className="text-center py-4 space-y-4 animate-in fade-in duration-150">
@@ -224,7 +225,7 @@ export default function TelebirrPaymentModal() {
                 <div className="flex justify-between">
                   <span className="text-stone-500 font-semibold">Amount Paid:</span>
                   <span className="font-bold text-emerald-700">
-                    {(currentTenant.pendingPayment?.amount || 800).toLocaleString()} ETB
+                    {(currentTenant.pendingPayment?.amount || 500).toLocaleString()} ETB
                   </span>
                 </div>
                 <div className="flex justify-between">

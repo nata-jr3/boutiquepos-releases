@@ -30,6 +30,9 @@ import {
   enqueueOfflineAction
 } from '../utils/syncQueue';
 import {
+  getApiUrl
+} from '../utils/platformBridge';
+import {
   INITIAL_PRODUCTS,
   INITIAL_SUPPLIERS,
   INITIAL_TRANSACTIONS,
@@ -529,9 +532,18 @@ export function TenantProvider({ children }) {
   const [supabaseTablesReady, setSupabaseTablesReady] = useState(supabaseSync.tablesReady);
 
   // Part 2: Dynamic Pricing, Devices Registry, Signed Licenses, Transfers, Audit Logs & Super Admin JWT Session
-  const [subscriptionPricing, setSubscriptionPricing] = useState(() =>
-    autoLoad('boutique_dynamic_pricing_v1', DEFAULT_DYNAMIC_PRICING_LIST)
-  );
+  const [subscriptionPricing, setSubscriptionPricing] = useState(() => {
+    const cached = autoLoad('boutique_dynamic_pricing_v1', DEFAULT_DYNAMIC_PRICING_LIST);
+    const hasLegacyOrEmpty =
+      !Array.isArray(cached) ||
+      cached.length === 0 ||
+      cached.some((r) => !r.plan_tier || (r.plan_tier === '1_month' && (Number(r.price_etb) === 400 || Number(r.price_etb) === 800)));
+    if (hasLegacyOrEmpty) {
+      autoSave('boutique_dynamic_pricing_v1', DEFAULT_DYNAMIC_PRICING_LIST);
+      return DEFAULT_DYNAMIC_PRICING_LIST;
+    }
+    return cached;
+  });
   const [devicesRegistry, setDevicesRegistry] = useState(() =>
     autoLoad('boutique_admin_devices_v1', [])
   );
@@ -560,7 +572,7 @@ export function TenantProvider({ children }) {
     let active = true;
     (async () => {
       try {
-        const res = await fetch('/api/pricing');
+        const res = await fetch(getApiUrl('/api/pricing'));
         if (res.ok) {
           const data = await res.json();
           if (active && Array.isArray(data.pricing) && data.pricing.length > 0) {
@@ -1207,7 +1219,7 @@ export function TenantProvider({ children }) {
     // Sync to Supabase & Server Payment Verification endpoint when available
     supabaseSync.publishPaymentSubmission(submission);
     try {
-      fetch('/api/submit-payment', {
+      fetch(getApiUrl('/api/submit-payment'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1392,7 +1404,7 @@ export function TenantProvider({ children }) {
       // Verify Master Passcode + JWT on the server (/api/admin-verify) when server env secrets are live
       let serverVerified = false;
       try {
-        const res = await fetch('/api/admin-verify', {
+        const res = await fetch(getApiUrl('/api/admin-verify'), {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -1507,7 +1519,7 @@ export function TenantProvider({ children }) {
     let serverLicense = null;
     if (superAdminSession?.accessToken) {
       try {
-        const res = await fetch('/api/verify-payment', {
+        const res = await fetch(getApiUrl('/api/verify-payment'), {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -1589,7 +1601,7 @@ export function TenantProvider({ children }) {
     if (!deviceId) return { success: false };
     if (superAdminSession?.accessToken) {
       try {
-        await fetch('/api/admin-devices', {
+        await fetch(getApiUrl('/api/admin-devices'), {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -1619,7 +1631,7 @@ export function TenantProvider({ children }) {
     if (!dev) return { success: false };
     if (superAdminSession?.accessToken) {
       try {
-        await fetch('/api/admin-devices', {
+        await fetch(getApiUrl('/api/admin-devices'), {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -1749,7 +1761,7 @@ export function TenantProvider({ children }) {
 
     if (superAdminSession?.accessToken) {
       try {
-        await fetch('/api/pricing', {
+        await fetch(getApiUrl('/api/pricing'), {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -2050,6 +2062,84 @@ export function TenantProvider({ children }) {
     publishRegistryUpdate(updated);
   };
 
+  const adminCreateTenant = ({
+    shopName,
+    ownerName,
+    phone,
+    pin = '1234',
+    status = 'active_paid',
+    planTier = '1_month',
+    durationDays = 30
+  }) => {
+    const cleanPhone = String(phone || '').trim();
+    if (!cleanPhone || !String(shopName || '').trim() || !String(ownerName || '').trim()) {
+      return { success: false, message: 'Shop name, owner name, and phone are required.' };
+    }
+    if (tenants.some((t) => t.phone === cleanPhone)) {
+      return { success: false, message: `A boutique with phone ${cleanPhone} already exists.` };
+    }
+
+    const days = Math.max(1, Number(durationDays) || (status === 'trial' ? 7 : 30));
+    const nowIso = new Date().toISOString();
+    const expiryIso = new Date(Date.now() + days * 86400000).toISOString();
+    const refCode = generateReferralCode(shopName);
+    const tierLabel =
+      subscriptionPricing.find((p) => p.plan_tier === planTier)?.label ||
+      (status === 'trial' ? '7-Day Free Trial' : '1 Month');
+
+    const newTenant = {
+      id: `tenant_${cleanPhone}`,
+      phone: cleanPhone,
+      shopName: String(shopName).trim(),
+      ownerName: String(ownerName).trim(),
+      pin: String(pin || '1234').trim() || '1234',
+      cashierPin: '5678',
+      cashierName: 'Cashier',
+      cashierPermissions: { canAddStock: false, canRecordDebt: false, canViewStock: false },
+      status,
+      planTier: status === 'trial' ? 'trial' : planTier,
+      plan_tier: status === 'trial' ? 'trial' : planTier,
+      activePlanName: tierLabel,
+      isBlocked: false,
+      blockReason: null,
+      has_used_first_month_discount: status === 'active_paid',
+      hasUsedFirstMonthDiscount: status === 'active_paid',
+      referral_code: refCode,
+      referralCode: refCode,
+      referred_by_code: null,
+      referredByCode: null,
+      referral_credits_count: 0,
+      referralCreditsCount: 0,
+      createdAt: nowIso,
+      trialEndsAt: status === 'trial' ? expiryIso : nowIso,
+      subscriptionEndsAt: status === 'active_paid' ? expiryIso : null,
+      isDemoDataWiped: false,
+      pendingPayment: null,
+      paymentHistory: []
+    };
+
+    autoSave(`tenant_${cleanPhone}_products_v1`, getCleanTrialProducts());
+    autoSave(`tenant_${cleanPhone}_suppliers_v1`, INITIAL_SUPPLIERS);
+    autoSave(`tenant_${cleanPhone}_transactions_v1`, []);
+    autoSave(`tenant_${cleanPhone}_expenses_v1`, []);
+    autoSave(`tenant_${cleanPhone}_adjustments_v1`, []);
+    autoSave(`tenant_${cleanPhone}_rent_v1`, { rentAmount: 15000, rentDueDay: 25, autoLogRent: true });
+
+    const updated = [newTenant, ...tenants];
+    publishRegistryUpdate(updated);
+    if (status === 'active_paid') {
+      issueLicenseToken(newTenant);
+    }
+    syncEngine.broadcast({ type: 'TENANT_REGISTERED', phone: cleanPhone });
+    appendLocalSecurityAudit({
+      event_type: 'ADMIN_TENANT_CREATED',
+      severity: 'info',
+      tenant_phone: cleanPhone,
+      details: { shopName: newTenant.shopName, status, planTier, days }
+    });
+    return { success: true, tenant: newTenant };
+  };
+
   const updateStoreReceiptSettings = ({ storeLocation, enableVatTax }) => {
     if (!currentTenantPhone) return;
     const updated = tenants.map((t) =>
@@ -2271,6 +2361,7 @@ export function TenantProvider({ children }) {
         adminSetTenantStatus,
         adminWipeTenantData,
         adminResetTenantDemo,
+        adminCreateTenant,
         adminDeleteTenant,
         adminToggleBlockTenant,
         openStealthAdmin,

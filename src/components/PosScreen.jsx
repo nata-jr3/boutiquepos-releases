@@ -248,7 +248,7 @@ export default function PosScreen() {
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search items, patterns, suppliers... (F2 or /)"
+                  placeholder="Search items, patterns, suppliers..."
                   className="w-full pl-9 pr-8 py-2.5 bg-white rounded-2xl border border-stone-200 text-xs font-medium placeholder-stone-500 focus:outline-hidden focus:ring-2 focus:ring-boutique-500 shadow-2xs"
                 />
                 {searchQuery && (

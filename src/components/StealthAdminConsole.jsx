@@ -8,6 +8,7 @@ import { supabaseSync } from '../utils/supabaseSync';
 import { supabase, SUPABASE_URL } from '../utils/supabaseClient';
 import { SUPABASE_SQL_SCHEMA, SUPABASE_SQL_EDITOR_URL } from '../utils/supabaseSchema';
 import { getRecentSecurityLogs } from '../utils/auditLogger';
+import { getApiUrl } from '../utils/platformBridge';
 import {
   ShieldCheck,
   Lock,
@@ -75,6 +76,7 @@ export default function StealthAdminConsole() {
     adminExtendTrial,
     adminWipeTenantData,
     adminResetTenantDemo,
+    adminCreateTenant,
     adminDeleteTenant,
     adminToggleBlockTenant,
     switchTenant,
@@ -96,8 +98,21 @@ export default function StealthAdminConsole() {
   const [adminPassword, setAdminPassword] = useState('');
   const [passcode, setPasscode] = useState('');
   const [authError, setAuthError] = useState('');
+  const [authSuccess, setAuthSuccess] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
+  const [bootstrapLoading, setBootstrapLoading] = useState(false);
   const [showSqlPromoteHelp, setShowSqlPromoteHelp] = useState(false);
+  const [vaultPasscodeOnly, setVaultPasscodeOnly] = useState('');
+  const [createBoutiqueOpen, setCreateBoutiqueOpen] = useState(false);
+  const [createBoutiqueForm, setCreateBoutiqueForm] = useState({
+    shopName: '',
+    ownerName: '',
+    phone: '',
+    pin: '1234',
+    status: 'active_paid',
+    planTier: '1_month',
+    durationDays: 30
+  });
 
   // Filters & Modals
   const [searchTerm, setSearchTerm] = useState('');
@@ -167,6 +182,7 @@ export default function StealthAdminConsole() {
     e.preventDefault();
     playTapSound();
     setAuthError('');
+    setAuthSuccess('');
     setAuthLoading(true);
     try {
       const res = await Promise.resolve(
@@ -184,8 +200,50 @@ export default function StealthAdminConsole() {
         setAdminPassword('');
         playSuccessChime();
       }
+    } catch (err) {
+      setAuthError(err?.message || 'Authentication request failed. Check connection and try again.');
+      playWarningSound();
     } finally {
       setAuthLoading(false);
+    }
+  };
+
+  const handleBootstrapSuperAdmin = async () => {
+    playTapSound();
+    setAuthError('');
+    setAuthSuccess('');
+    if (!adminEmail.trim() || !adminPassword || !passcode.trim()) {
+      setAuthError('Fill in Email, Password (8+ chars), and Master Passcode above first.');
+      playWarningSound();
+      return;
+    }
+    setBootstrapLoading(true);
+    try {
+      const res = await fetch(getApiUrl('/api/admin-bootstrap'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-passcode': passcode.trim()
+        },
+        body: JSON.stringify({
+          email: adminEmail.trim(),
+          password: adminPassword,
+          passcode: passcode.trim()
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.ok === false) {
+        setAuthError(data.error || 'Could not bootstrap Super Admin account.');
+        playWarningSound();
+        return;
+      }
+      setAuthSuccess(`Confirmed Super Admin "${adminEmail.trim()}" created! Click "Authenticate Super Admin" now.`);
+      playSuccessChime();
+    } catch (err) {
+      setAuthError(err?.message || 'Network error calling /api/admin-bootstrap.');
+      playWarningSound();
+    } finally {
+      setBootstrapLoading(false);
     }
   };
 
@@ -205,7 +263,7 @@ export default function StealthAdminConsole() {
   // --- AUTH GATE (Protected Dual-Factor Super Admin Screen) ---
   if (!isMasterAdminAuthenticated) {
     return (
-      <div className="min-h-screen bg-stone-950 flex flex-col items-center justify-center p-4 text-stone-100">
+      <div className="min-h-screen safe-top bg-stone-950 flex flex-col items-center justify-center p-4 text-stone-100">
         <div className="w-full max-w-md bg-stone-900 border border-stone-800 rounded-3xl p-6 sm:p-8 shadow-2xl space-y-5">
           <div className="flex flex-col items-center text-center space-y-2">
             <div className="w-14 h-14 rounded-2xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-center text-amber-400">
@@ -263,6 +321,13 @@ export default function StealthAdminConsole() {
               </div>
             </div>
 
+            {authSuccess && (
+              <div className="p-3 rounded-xl bg-emerald-950/70 border border-emerald-700 text-emerald-200 text-xs font-bold flex items-start gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" />
+                <span>{authSuccess}</span>
+              </div>
+            )}
+
             {authError && (
               <div className="p-3 rounded-xl bg-red-950/70 border border-red-800 text-red-300 text-xs font-bold flex items-start gap-2">
                 <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-red-400" />
@@ -279,25 +344,95 @@ export default function StealthAdminConsole() {
             </button>
           </form>
 
-          {/* First-time Super Admin SQL setup hint */}
-          <div className="border-t border-stone-800 pt-3">
+          {/* First-time Super Admin Setup, One-Time Bootstrap & Emergency Passcode */}
+          <div className="border-t border-stone-800 pt-3 space-y-2.5">
             <button
               type="button"
               onClick={() => setShowSqlPromoteHelp(!showSqlPromoteHelp)}
               className="w-full text-[11px] text-amber-400 hover:text-amber-300 font-bold text-center"
             >
-              {showSqlPromoteHelp ? 'Hide Super Admin SQL Promotion Help' : 'First-time setup? Promote user to is_super_admin in SQL'}
+              {showSqlPromoteHelp ? 'Hide First-Time Super Admin Setup' : 'First-time setup or locked out? Create / Promote Super Admin'}
             </button>
             {showSqlPromoteHelp && (
-              <div className="mt-2 p-3 rounded-xl bg-stone-950 border border-stone-800 text-[10px] font-mono text-emerald-300 space-y-1.5">
-                <div className="text-stone-400 font-sans font-semibold">
-                  Run in Supabase SQL Editor after creating your auth user:
+              <div className="mt-2 p-3 rounded-xl bg-stone-950 border border-stone-800 text-[10px] font-mono text-emerald-300 space-y-2.5">
+                <div className="font-sans space-y-1.5 pb-2 border-b border-stone-800">
+                  <div className="text-amber-300 font-bold">
+                    1-Click First Super Admin Provision (only works when 0 admins exist):
+                  </div>
+                  <p className="text-[11px] text-stone-400 leading-snug">
+                    Enter your desired Email, Password (8+ chars), and Master Passcode in the 3 fields above, then click below to create & confirm your <code className="text-emerald-300">is_super_admin</code> user in Supabase automatically:
+                  </p>
+                  <button
+                    type="button"
+                    disabled={bootstrapLoading}
+                    onClick={handleBootstrapSuperAdmin}
+                    className="w-full py-2 px-3 rounded-lg bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-stone-950 font-black text-xs transition"
+                  >
+                    {bootstrapLoading ? 'Creating Super Admin...' : 'Create First Super Admin Account'}
+                  </button>
                 </div>
-                <pre className="whitespace-pre-wrap break-all">
+
+                <div className="flex items-center justify-between font-sans">
+                  <span className="text-stone-300 font-bold">
+                    Or Run Promote & Confirm SQL in Supabase:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleCopySqlSchema}
+                    className="px-2 py-1 rounded-lg bg-emerald-600 text-stone-950 font-black flex items-center gap-1"
+                  >
+                    <Copy className="w-3 h-3" />
+                    <span>{copiedSql ? 'Copied Full SQL!' : 'Copy All-Create SQL'}</span>
+                  </button>
+                </div>
+                <pre className="whitespace-pre-wrap break-all text-emerald-300/90">
 {`UPDATE auth.users
-SET raw_app_meta_data = COALESCE(raw_app_meta_data, '{}'::jsonb) || '{"is_super_admin": true}'::jsonb
-WHERE email = 'your-admin@email.com';`}
+SET raw_app_meta_data = COALESCE(raw_app_meta_data, '{}'::jsonb) || '{"is_super_admin": true}'::jsonb,
+    email_confirmed_at = COALESCE(email_confirmed_at, NOW())
+WHERE email = '${adminEmail.trim() || 'your-admin@email.com'}';`}
                 </pre>
+                <a
+                  href={SUPABASE_SQL_EDITOR_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-amber-300 hover:underline font-sans font-bold"
+                >
+                  <span>Open Supabase SQL Editor</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+
+                <div className="pt-2 border-t border-stone-800 font-sans space-y-1.5">
+                  <div className="text-stone-400 font-bold">
+                    Offline / Emergency Vault Unlock (Passcode Only):
+                  </div>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="password"
+                      value={vaultPasscodeOnly}
+                      onChange={(e) => setVaultPasscodeOnly(e.target.value)}
+                      placeholder="Enter Master Passcode"
+                      className="flex-1 px-2.5 py-1.5 rounded-lg bg-stone-900 border border-stone-700 text-white font-mono text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playTapSound();
+                        setAuthError('');
+                        const res = adminLogin(vaultPasscodeOnly);
+                        if (!res?.success) {
+                          setAuthError(res?.message || 'Invalid Master Passcode.');
+                          playWarningSound();
+                        } else {
+                          setVaultPasscodeOnly('');
+                          playSuccessChime();
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-amber-300 font-black text-xs border border-stone-700"
+                    >
+                      Unlock Vault
+                    </button>
+                  </div>
+                </div>
               </div>
             )}
           </div>
@@ -398,7 +533,7 @@ WHERE email = 'your-admin@email.com';`}
   return (
     <div className="min-h-screen bg-stone-950 text-stone-100 flex flex-col font-sans">
       {/* Sticky Super Admin Header */}
-      <header className="sticky top-0 z-40 bg-stone-900/95 backdrop-blur-md border-b border-stone-800 px-4 py-3">
+      <header className="sticky top-0 z-40 safe-top bg-stone-900/95 backdrop-blur-md border-b border-stone-800 px-4 py-3">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center space-x-3">
             <div className="w-9 h-9 rounded-2xl bg-amber-500 text-stone-950 flex items-center justify-center font-black shadow-md">
@@ -632,7 +767,15 @@ WHERE email = 'your-admin@email.com';`}
                   Manage store status, subscription expirations, demo data wipes, and owner contact details.
                 </p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCreateBoutiqueOpen(true)}
+                  className="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-stone-950 font-black text-xs flex items-center gap-1.5 shadow-md"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Create Boutique</span>
+                </button>
                 <div className="relative">
                   <Search className="w-4 h-4 text-stone-400 absolute left-3 top-2.5" />
                   <input
@@ -1073,6 +1216,148 @@ WHERE email = 'your-admin@email.com';`}
               ))}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Create Boutique Modal */}
+      {createBoutiqueOpen && (
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const res = adminCreateTenant(createBoutiqueForm);
+              if (res?.success) {
+                playSuccessChime();
+                setActionBanner(`Created boutique "${createBoutiqueForm.shopName}" (${createBoutiqueForm.phone}).`);
+                setCreateBoutiqueOpen(false);
+                setCreateBoutiqueForm({
+                  shopName: '',
+                  ownerName: '',
+                  phone: '',
+                  pin: '1234',
+                  status: 'active_paid',
+                  planTier: '1_month',
+                  durationDays: 30
+                });
+              } else {
+                playWarningSound();
+                setActionBanner(res?.message || 'Failed to create boutique.');
+              }
+            }}
+            className="bg-stone-900 border border-stone-800 rounded-2xl max-w-md w-full p-5 space-y-3 text-xs"
+          >
+            <div className="flex items-center justify-between border-b border-stone-800 pb-2">
+              <h3 className="font-black text-sm text-white flex items-center gap-2">
+                <Store className="w-4 h-4 text-amber-400" />
+                <span>Create New Boutique Account</span>
+              </h3>
+              <button type="button" onClick={() => setCreateBoutiqueOpen(false)} className="text-stone-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div>
+              <label className="block font-bold text-stone-300 mb-1">Shop Name</label>
+              <input
+                type="text"
+                required
+                value={createBoutiqueForm.shopName}
+                onChange={(e) => setCreateBoutiqueForm((p) => ({ ...p, shopName: e.target.value }))}
+                placeholder="e.g. Hanna Kids Boutique"
+                className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-800 text-white"
+              />
+            </div>
+            <div>
+              <label className="block font-bold text-stone-300 mb-1">Owner Name</label>
+              <input
+                type="text"
+                required
+                value={createBoutiqueForm.ownerName}
+                onChange={(e) => setCreateBoutiqueForm((p) => ({ ...p, ownerName: e.target.value }))}
+                placeholder="e.g. Hanna Tesfaye"
+                className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-800 text-white"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block font-bold text-stone-300 mb-1">Phone Number</label>
+                <input
+                  type="text"
+                  required
+                  value={createBoutiqueForm.phone}
+                  onChange={(e) => setCreateBoutiqueForm((p) => ({ ...p, phone: e.target.value }))}
+                  placeholder="0911..."
+                  className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-800 text-white font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-stone-300 mb-1">Owner 4-Digit PIN</label>
+                <input
+                  type="text"
+                  required
+                  value={createBoutiqueForm.pin}
+                  onChange={(e) => setCreateBoutiqueForm((p) => ({ ...p, pin: e.target.value }))}
+                  placeholder="1234"
+                  className="w-full px-3 py-2 rounded-xl bg-stone-950 border border-stone-800 text-white font-mono"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="block font-bold text-stone-300 mb-1">Status</label>
+                <select
+                  value={createBoutiqueForm.status}
+                  onChange={(e) => setCreateBoutiqueForm((p) => ({ ...p, status: e.target.value }))}
+                  className="w-full px-2.5 py-2 rounded-xl bg-stone-950 border border-stone-800 text-white"
+                >
+                  <option value="active_paid">Active Paid</option>
+                  <option value="trial">7-Day Trial</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-bold text-stone-300 mb-1">Plan Tier</label>
+                <select
+                  value={createBoutiqueForm.planTier}
+                  onChange={(e) => {
+                    const tier = e.target.value;
+                    const daysMap = { '1_month': 30, '3_months': 90, '6_months': 180, '1_year': 365, '2_years': 730 };
+                    setCreateBoutiqueForm((p) => ({ ...p, planTier: tier, durationDays: daysMap[tier] || 30 }));
+                  }}
+                  className="w-full px-2.5 py-2 rounded-xl bg-stone-950 border border-stone-800 text-white"
+                >
+                  <option value="1_month">1 Month</option>
+                  <option value="3_months">3 Months</option>
+                  <option value="6_months">6 Months</option>
+                  <option value="1_year">1 Year</option>
+                  <option value="2_years">2 Years</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-bold text-stone-300 mb-1">Days</label>
+                <input
+                  type="number"
+                  min="1"
+                  value={createBoutiqueForm.durationDays}
+                  onChange={(e) => setCreateBoutiqueForm((p) => ({ ...p, durationDays: Number(e.target.value) }))}
+                  className="w-full px-2.5 py-2 rounded-xl bg-stone-950 border border-stone-800 text-white font-mono"
+                />
+              </div>
+            </div>
+            <div className="flex gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setCreateBoutiqueOpen(false)}
+                className="flex-1 py-2.5 rounded-xl bg-stone-800 text-stone-300 font-bold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-stone-950 font-black"
+              >
+                Create & Activate
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

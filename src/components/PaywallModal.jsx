@@ -28,6 +28,7 @@ export default function PaywallModal() {
     clearTamperOnline,
     setPaymentModalOpen,
     paymentSubmissions,
+    subscriptionPlans,
     logoutTenant
   } = useTenant();
 
@@ -244,8 +245,8 @@ export default function PaywallModal() {
 
   // SCENARIO 4: STANDARD ONLINE PAYWALL (Trial Expired or Subscription Ended)
   return (
-    <div className="fixed inset-0 z-50 bg-stone-950/85 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
-      <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl shadow-float overflow-hidden flex flex-col border border-stone-200">
+    <div className="fixed inset-0 z-50 bg-stone-950/85 backdrop-blur-md flex items-end sm:items-center justify-center p-0 pt-[max(1rem,env(safe-area-inset-top))] sm:p-4 animate-in fade-in duration-200">
+      <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl shadow-float overflow-hidden flex flex-col max-h-[calc(100dvh-max(1.25rem,env(safe-area-inset-top)))] sm:max-h-[90vh] border border-stone-200">
         {/* Paywall Header */}
         <div className="bg-gradient-to-br from-stone-900 via-boutique-950 to-stone-900 text-white p-6 text-center relative">
           <div className="w-14 h-14 rounded-2xl bg-white/10 flex items-center justify-center mx-auto mb-3 shadow-inner backdrop-blur-xs">
@@ -300,9 +301,14 @@ export default function PaywallModal() {
             </ul>
           </div>
 
-          {/* Pricing Highlight with 50% First Month Welcome Deal (strictly hidden after first use) */}
+          {/* Dynamic Pricing Highlight */}
           {(() => {
-            const hasUsedDiscount = hasTenantUsedWelcomeDiscount(currentTenant, paymentSubmissions);
+            const firstPlanPrice = subscriptionPlans?.[0]?.priceETB || 500;
+            const lowestMonthly =
+              subscriptionPlans?.length > 0
+                ? Math.min(...subscriptionPlans.map((p) => Number(p.effectiveMonthlyETB || 250)))
+                : 250;
+            const maxSavings = Math.max(0, firstPlanPrice * 24 - (subscriptionPlans?.[subscriptionPlans.length - 1]?.priceETB || 6000));
             return (
               <div className="p-4 rounded-2xl bg-gradient-to-r from-boutique-50 to-amber-50 border border-boutique-200 flex items-center justify-between">
                 <div>
@@ -310,24 +316,20 @@ export default function PaywallModal() {
                     <p className="text-[10px] font-bold text-boutique-800 uppercase tracking-wider">
                       Flexible Boutique Plans
                     </p>
-                    {!hasUsedDiscount && (
-                      <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-amber-400 text-stone-950">
-                        50% OFF FIRST MONTH
-                      </span>
-                    )}
+                    <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-amber-400 text-stone-950">
+                      UP TO 50% BUNDLE SAVINGS
+                    </span>
                   </div>
                   <div className="flex items-baseline space-x-1.5 mt-0.5">
                     <span className="text-2xl font-black text-stone-900">
-                      500
+                      {firstPlanPrice.toLocaleString()}
                     </span>
                     <span className="text-xs font-bold text-stone-500">
-                      ETB / Month &bull; Plans from 250 ETB/mo
+                      ETB / Month &bull; Plans from {lowestMonthly.toLocaleString()} ETB/mo
                     </span>
                   </div>
                   <p className="text-[10px] text-emerald-700 font-bold mt-0.5">
-                    {!hasUsedDiscount
-                      ? 'Renews at standard 800 Birr/month &bull; Save up to 3,200 Birr on bundles'
-                      : 'Save up to 3,200 Birr on multi-month packages'}
+                    Save up to {maxSavings.toLocaleString()} ETB on multi-month VIP packages
                   </p>
                 </div>
                 <div className="px-3 py-1 rounded-xl bg-boutique-600 text-white text-[11px] font-extrabold shadow-xs shrink-0">

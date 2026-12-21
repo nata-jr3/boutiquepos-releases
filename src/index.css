@@ -20,6 +20,15 @@ body {
   overscroll-behavior: none;
 }
 
+/* Mobile Notch & Gesture Bar Safe Areas */
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.safe-bottom {
+  padding-bottom: max(0.35rem, env(safe-area-inset-bottom, 0px));
+}
+
 /* Custom scrollbar for horizontal chip bars */
 .hide-scrollbar::-webkit-scrollbar {
   display: none;

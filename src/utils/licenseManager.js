@@ -10,6 +10,7 @@
 
 import { autoSave, autoLoad, idbSetLatestValidTimestamp } from './storageEngine.js';
 import { verifySignedLicensePayload, getPublicKeyJwk } from './licenseCrypto.js';
+import { getApiUrl } from './platformBridge.js';
 
 const LICENSE_SECRET = 'BoutiquePOS_ET_2026_SecureLicense_Key_800ETB_Sub';
 const DEVICE_ID_KEY = 'boutique_device_id_v1';
@@ -158,7 +159,8 @@ export async function verifyStoredSignedLicenseOffline(
 }
 
 async function postSecurityJson(endpoint, body = {}, headers = {}) {
-  const res = await fetch(endpoint, {
+  const resolvedUrl = endpoint.startsWith('http') ? endpoint : getApiUrl(endpoint);
+  const res = await fetch(resolvedUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...headers },
     body: JSON.stringify(body)
